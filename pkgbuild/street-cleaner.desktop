@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Street Cleaner
+Comment=Lists the apps that keep running after their window is closed, and quits them
+Comment[ru]=Показывает приложения, которые продолжают работать после закрытия окна, и закрывает их
+Exec=street-cleaner
+Icon=street-cleaner
+Terminal=false
+Categories=Utility;System;
+StartupWMClass=street-cleaner

@@ -1,0 +1,29 @@
+#!/bin/sh
+# bin/install          builds an Arch package and installs it (asks for sudo)
+# bin/install --user   copies the app into your home folder, no sudo
+# bin/install --remove removes the copy in your home folder
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
+
+case "${1:-}" in
+  --remove)
+    rm -f "$HOME/.local/bin/street-cleaner" "$DATA/applications/street-cleaner.desktop" \
+      "$DATA/icons/hicolor/scalable/apps/street-cleaner.svg"
+    echo "Removed Street Cleaner from $HOME/.local"
+    ;;
+  --user)
+    "$ROOT/bin/build"
+    install -Dm755 "$ROOT/build/street-cleaner" "$HOME/.local/bin/street-cleaner"
+    install -Dm644 "$ROOT/pkgbuild/street-cleaner.svg" "$DATA/icons/hicolor/scalable/apps/street-cleaner.svg"
+    install -Dm644 "$ROOT/pkgbuild/street-cleaner.desktop" "$DATA/applications/street-cleaner.desktop"
+    sed -i "s|^Exec=street-cleaner|Exec=$HOME/.local/bin/street-cleaner|" "$DATA/applications/street-cleaner.desktop"
+    echo "Installed Street Cleaner into $HOME/.local"
+    ;;
+  *)
+    "$ROOT/bin/build"
+    cd "$ROOT/pkgbuild"
+    exec makepkg -fsi "$@"
+    ;;
+esac

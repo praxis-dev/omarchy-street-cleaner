@@ -1,0 +1,337 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Controls.Material
+import QtQuick.Layouts
+
+ApplicationWindow {
+    id: win
+    width: 760
+    height: 760
+    minimumWidth: 560
+    minimumHeight: 420
+    visible: true
+    title: "Street Cleaner"
+    color: "#0e0e10"
+
+    Material.theme: Material.Dark
+    Material.accent: theme.accent
+    Material.roundedScale: theme.radius
+
+    property bool helpVisible: false
+    property bool showAbsent: false
+    property int selected: 0
+    readonly property var leftovers: backend.leftovers
+    readonly property var current: leftovers.length > 0 ? leftovers[Math.min(selected, leftovers.length - 1)] : null
+    readonly property var installed: backend.known.filter(app => app.state !== "absent")
+    readonly property var absent: backend.known.filter(app => app.state === "absent")
+
+    onLeftoversChanged: selected = Math.max(0, Math.min(selected, leftovers.length - 1))
+
+    function memory(megabytes) {
+        if (megabytes >= 1024)
+            return qsTr("%1 GB").arg((megabytes / 1024).toLocaleString(Qt.locale(), 'f', 1))
+        return qsTr("%1 MB").arg(megabytes.toLocaleString(Qt.locale(), 'f', 0))
+    }
+
+    function age(minutes) {
+        if (minutes < 1)
+            return qsTr("under a minute")
+        if (minutes < 60)
+            return qsTr("%1 min").arg(minutes)
+        if (minutes < 60 * 24)
+            return qsTr("%1 h").arg(Math.floor(minutes / 60))
+        return qsTr("%1 d").arg(Math.floor(minutes / 60 / 24))
+    }
+
+    function leftoverDetail(app) {
+        // Read so that the line follows a language switch.
+        translator.language
+        const where = app.tray ? qsTr("No window, icon in the tray") : qsTr("No window, no tray icon")
+        const line = qsTr("%1 · %2 · running for %3").arg(where).arg(memory(app.megabytes)).arg(age(app.minutes))
+        return app.allowed ? qsTr("Allowed to stay · %1").arg(line) : line
+    }
+
+    function habit(kind) {
+        if (kind === "tray")
+            return qsTr("Closing the window hides it in the tray.")
+        if (kind === "setting")
+            return qsTr("Stays in the background when its own setting says so.")
+        if (kind === "helper")
+            return qsTr("Leaves a helper running after the window is closed.")
+        return qsTr("Keeps running with no window and no tray icon.")
+    }
+
+    function stateText(state) {
+        if (state === "background")
+            return qsTr("Running, no window")
+        if (state === "open")
+            return qsTr("Open")
+        if (state === "stopped")
+            return qsTr("Not running")
+        return qsTr("Not installed")
+    }
+
+    function quitCurrent() {
+        if (!current)
+            return
+        if (current.stubborn)
+            backend.forceQuit(current.unit)
+        else
+            backend.quit(current.unit)
+    }
+
+    Shortcut { sequence: "?"; context: Qt.ApplicationShortcut; onActivated: win.helpVisible = !win.helpVisible }
+    Shortcut { sequence: "Escape"; context: Qt.ApplicationShortcut; enabled: win.helpVisible; onActivated: win.helpVisible = false }
+    Shortcut { sequence: "Q"; context: Qt.ApplicationShortcut; onActivated: Qt.quit() }
+    Shortcut { sequence: "Space"; context: Qt.ApplicationShortcut; onActivated: win.quitCurrent() }
+    Shortcut { sequence: "A"; context: Qt.ApplicationShortcut; onActivated: backend.sweep() }
+    Shortcut { sequence: "L"; context: Qt.ApplicationShortcut; onActivated: if (win.current) backend.setAllowed(win.current.key, !win.current.allowed) }
+    Shortcut { sequence: "N"; context: Qt.ApplicationShortcut; onActivated: win.showAbsent = !win.showAbsent }
+    Shortcut { sequence: "R"; context: Qt.ApplicationShortcut; onActivated: backend.refresh() }
+    Shortcut { sequences: ["Down", "J"]; context: Qt.ApplicationShortcut; onActivated: win.selected = Math.min(win.selected + 1, win.leftovers.length - 1) }
+    Shortcut { sequences: ["Up", "K"]; context: Qt.ApplicationShortcut; onActivated: win.selected = Math.max(win.selected - 1, 0) }
+
+    component SectionTitle: Label {
+        Layout.fillWidth: true
+        Layout.topMargin: 14
+        Layout.leftMargin: 12
+        font.pixelSize: 12
+        font.bold: true
+        font.capitalization: Font.AllUppercase
+        font.letterSpacing: 1
+        color: "#8a8a93"
+    }
+
+    component Note: Label {
+        Layout.fillWidth: true
+        Layout.leftMargin: 12
+        Layout.rightMargin: 12
+        wrapMode: Text.WordWrap
+        font.pixelSize: 14
+        color: "#9a9aa3"
+    }
+
+    // Right-to-left languages mirror the window; the Translator sets the
+    // application's layout direction.
+    Item {
+        anchors.fill: parent
+        LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+        LayoutMirroring.childrenInherit: true
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 20
+            spacing: 0
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: 12
+                Layout.rightMargin: 12
+                spacing: 12
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+
+                    Label {
+                        text: "Street Cleaner"
+                        font.pixelSize: 24
+                        font.bold: true
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: qsTr("Apps that keep running after you close them")
+                        font.pixelSize: 13
+                        color: "#9a9aa3"
+                        elide: Text.ElideRight
+                    }
+                }
+
+                AccentButton {
+                    text: qsTr("Quit all")
+                    visible: backend.sweepable > 1
+                    onClicked: backend.sweep()
+                }
+            }
+
+            Flickable {
+                id: flick
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.topMargin: 6
+                contentHeight: content.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar {}
+
+                ColumnLayout {
+                    id: content
+                    width: flick.width
+                    spacing: 2
+
+                    SectionTitle { text: qsTr("Still running without a window") }
+
+                    Note {
+                        visible: backend.problem !== ""
+                        color: "#ff8a80"
+                        text: qsTr("Hyprland is not answering, so open windows cannot be told from closed ones. Nothing is listed until it answers.")
+                    }
+
+                    Note {
+                        visible: backend.problem === "" && win.leftovers.length === 0
+                        text: qsTr("The street is clean: every running app has a window.")
+                    }
+
+                    Repeater {
+                        model: win.leftovers
+
+                        AppRow {
+                            required property var modelData
+                            required property int index
+
+                            Layout.fillWidth: true
+                            name: modelData.name
+                            icon: modelData.icon
+                            detail: win.leftoverDetail(modelData)
+                            selected: index === win.selected
+                            dimmed: modelData.allowed
+
+                            TapHandler { onTapped: win.selected = index }
+
+                            Button {
+                                flat: true
+                                text: modelData.allowed ? qsTr("Stop allowing") : qsTr("Let it stay")
+                                Material.roundedScale: theme.radius
+                                onClicked: {
+                                    win.selected = index
+                                    backend.setAllowed(modelData.key, !modelData.allowed)
+                                }
+                            }
+
+                            AccentButton {
+                                text: modelData.stubborn ? qsTr("Force quit") : modelData.closing ? qsTr("Quitting…") : qsTr("Quit")
+                                enabled: !modelData.closing
+                                onClicked: {
+                                    win.selected = index
+                                    win.quitCurrent()
+                                }
+                            }
+                        }
+                    }
+
+                    SectionTitle { text: qsTr("Known for staying") }
+
+                    Note {
+                        visible: win.installed.length === 0
+                        text: qsTr("None of the known apps is installed here.")
+                    }
+
+                    Repeater {
+                        model: win.showAbsent ? win.installed.concat(win.absent) : win.installed
+
+                        AppRow {
+                            required property var modelData
+
+                            Layout.fillWidth: true
+                            name: modelData.name
+                            icon: modelData.icon
+                            detail: (translator.language, win.habit(modelData.habit))
+                            dimmed: modelData.state === "absent"
+
+                            Label {
+                                text: (translator.language, win.stateText(modelData.state))
+                                font.pixelSize: 12
+                                color: modelData.state === "background" ? theme.accent : "#9a9aa3"
+                            }
+                        }
+                    }
+
+                    Button {
+                        Layout.leftMargin: 4
+                        flat: true
+                        visible: win.absent.length > 0
+                        Material.roundedScale: theme.radius
+                        text: win.showAbsent ? qsTr("Hide the apps that are not installed")
+                                             : qsTr("Show %1 more that are not installed").arg(win.absent.length)
+                        onClicked: win.showAbsent = !win.showAbsent
+                    }
+                }
+            }
+
+            Label {
+                Layout.fillWidth: true
+                Layout.topMargin: 10
+                Layout.leftMargin: 12
+                text: qsTr("Space quit · A quit all · L let it stay · ? all shortcuts")
+                font.pixelSize: 12
+                color: "#6f6f78"
+                elide: Text.ElideRight
+            }
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            visible: win.helpVisible
+            color: "#e60e0e10"
+
+            TapHandler { onTapped: win.helpVisible = false }
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: Math.min(parent.width - 40, 460)
+                height: help.implicitHeight + 48
+                radius: theme.radius
+                color: "#17171a"
+                border.width: 1
+                border.color: "#2a2a30"
+
+                GridLayout {
+                    id: help
+                    anchors.fill: parent
+                    anchors.margins: 24
+                    columns: 2
+                    columnSpacing: 24
+                    rowSpacing: 10
+
+                    Repeater {
+                        model: ["↑ ↓", "Space", "A", "L", "N", "R", "?", "Q"]
+
+                        Label {
+                            required property string modelData
+                            required property int index
+                            Layout.row: index
+                            Layout.column: 0
+                            text: modelData
+                            font.bold: true
+                            color: theme.accent
+                        }
+                    }
+
+                    Repeater {
+                        model: [
+                            qsTr("Pick an app"),
+                            qsTr("Quit the picked app"),
+                            qsTr("Quit all, except those allowed to stay"),
+                            qsTr("Let the picked app stay, or stop allowing it"),
+                            qsTr("Show known apps that are not installed"),
+                            qsTr("Look again now"),
+                            qsTr("Show or hide this list"),
+                            qsTr("Close Street Cleaner")
+                        ]
+
+                        Label {
+                            required property string modelData
+                            required property int index
+                            Layout.row: index
+                            Layout.column: 1
+                            Layout.fillWidth: true
+                            text: modelData
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
