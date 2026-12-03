@@ -39,6 +39,11 @@ case "${1:-}" in
   *)
     "$ROOT/bin/build"
     cd "$ROOT/pkgbuild"
-    exec makepkg -fsi "$@"
+    makepkg -fsi --noconfirm "$@"
+    # The package now owns the programs: drop the copies in the home folder,
+    # which would otherwise be found first, and keep the panel link.
+    rm -f "$HOME/.local/bin/street-cleaner" "$HOME/.local/bin/street-cleaner-window" \
+      "$DATA/applications/street-cleaner.desktop" "$DATA/icons/hicolor/scalable/apps/street-cleaner.svg"
+    link_panel
     ;;
 esac

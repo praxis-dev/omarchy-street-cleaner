@@ -1,5 +1,5 @@
 pkgname=street-cleaner
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
 pkgdesc='Lists the apps that keep running after their window is closed, and quits them'
 arch=('x86_64' 'aarch64')
@@ -22,4 +22,7 @@ package() {
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 "$startdir/street-cleaner.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/street-cleaner.svg"
   install -Dm644 "$startdir/street-cleaner.desktop" "$pkgdir/usr/share/applications/street-cleaner.desktop"
+  # The bar panel, for a link from ~/.config/omarchy/plugins.
+  install -Dm644 panel/manifest.json panel/Panel.qml panel/Model.js -t "$pkgdir/usr/share/street-cleaner/panel"
+  install -Dm644 panel/i18n/*.json -t "$pkgdir/usr/share/street-cleaner/panel/i18n"
 }

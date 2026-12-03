@@ -48,10 +48,10 @@ which kills every process of the app.
 ```sh
 git clone https://github.com/praxis-dev/omarchy-street-cleaner
 cd omarchy-street-cleaner
-bin/install            # builds an Arch package and installs it (asks for sudo)
-bin/install --panel    # after the package: links the bar panel
-bin/install --user     # or instead of both: copies it into ~/.local and
-                       # links the bar panel, no sudo
+bin/install            # builds an Arch package, installs it (asks for
+                       # sudo) and links the bar panel
+bin/install --user     # or: copies it into ~/.local and links the bar
+                       # panel, no sudo
 ```
 
 Then add **Street Cleaner** to the bar in the bar settings, and start the
