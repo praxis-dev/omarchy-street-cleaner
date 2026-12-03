@@ -64,6 +64,9 @@ public:
     Q_INVOKABLE void quit(const QString &unit);
     Q_INVOKABLE void forceQuit(const QString &unit);
     Q_INVOKABLE void sweep();
+    // Once an app that was asked to quit is gone, asks the helpers it left
+    // behind to quit too. True while some app is still on its way out.
+    bool finishQuits();
     // Starts the app from its launcher entry, which for an app that is
     // already running brings its window back.
     Q_INVOKABLE bool open(const QString &desktopId);
@@ -92,6 +95,10 @@ private:
     QList<AppGroup> m_groups;
     QSet<QString> m_allowed;
     QHash<QString, QDateTime> m_asked;
+    // Apps asked to quit: their main processes and their helpers, as
+    // (process id, start time) pairs.
+    struct Leaving { QList<QPair<qint64, quint64>> roots, helpers; };
+    QList<Leaving> m_leaving;
     // Processor time of each app at the last look, to tell its current share.
     QHash<QString, QPair<double, qint64>> m_cpu;
     QVariantList m_leftovers;

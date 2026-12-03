@@ -18,6 +18,14 @@
 // a script. Each prints to stdout, and exits 1 with the reason on stderr.
 static const QStringList commands{"list", "quit", "force", "sweep", "allow", "disallow", "background", "open"};
 
+// Gives the apps a few seconds to go, then asks the helpers they left behind
+// to quit as well. An app that is still there after that is left alone:
+// force quit is the next step, and it is the caller's to take.
+static void waitForQuits(Backend &backend) {
+    for (int tries = 0; tries < 20 && backend.finishQuits(); ++tries)
+        usleep(200000);
+}
+
 static int command(const QStringList &arguments) {
     QTextStream out(stdout), err(stderr);
     BackendOptions options;
@@ -60,14 +68,17 @@ static int command(const QStringList &arguments) {
             err << "street-cleaner: no app without a window has the unit " << target << "\n";
             return 1;
         }
-        if (verb == "quit")
+        if (verb == "quit") {
             backend.quit(target);
-        else
+            waitForQuits(backend);
+        } else {
             backend.forceQuit(target);
+        }
         return 0;
     }
     if (verb == "sweep") {
         backend.sweep();
+        waitForQuits(backend);
         return 0;
     }
     if (verb == "allow" || verb == "disallow") {

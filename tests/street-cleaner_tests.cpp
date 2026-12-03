@@ -227,6 +227,26 @@ private slots:
         QCOMPARE(machine.signalsSent.at(2).second, SIGKILL);
     }
 
+    void helpersLeftBehindAreAskedOnceTheAppIsGone()
+    {
+        Machine machine;
+        machine.process(100, 1, 100, "/opt/discord/Discord", "app-discord-100.scope");
+        machine.process(101, 100, 101, "/opt/discord/Discord", "app-discord-100.scope");
+
+        Backend backend(machine.options());
+        backend.quit(backend.leftovers().first().toMap()["unit"].toString());
+        // The app is still closing: its helper is left in peace.
+        QVERIFY(backend.finishQuits());
+        QCOMPARE(machine.signalsSent.size(), 1);
+
+        // The app has gone and the helper has not followed.
+        QDir(machine.dir.filePath("proc/100")).removeRecursively();
+        QVERIFY(!backend.finishQuits());
+        QCOMPARE(machine.signalsSent.size(), 2);
+        QCOMPARE(machine.signalsSent.last().first, 101);
+        QCOMPARE(machine.signalsSent.last().second, SIGTERM);
+    }
+
     void reusedProcessIdIsNotSignalled()
     {
         Machine machine;

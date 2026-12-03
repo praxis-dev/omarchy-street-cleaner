@@ -1,5 +1,5 @@
 pkgname=street-cleaner
-pkgver=0.2.1
+pkgver=0.2.2
 pkgrel=1
 pkgdesc='Lists the apps that keep running after their window is closed, and quits them'
 arch=('x86_64' 'aarch64')

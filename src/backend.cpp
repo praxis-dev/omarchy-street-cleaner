@@ -156,6 +156,7 @@ QByteArray Backend::askHyprland(const QString &what, bool &ok) const {
 }
 
 void Backend::refresh() {
+    finishQuits();
     QVariantList leftovers, known;
     QString problem;
     QList<AppGroup> groups;
@@ -296,6 +297,12 @@ void Backend::signalUnit(const QString &unit, int signal) {
     for (const auto &group : m_groups) {
         if (group.unit != unit)
             continue;
+        if (signal == SIGTERM) {
+            Leaving leaving;
+            for (const auto &process : group.processes)
+                (group.roots.contains(process.pid) ? leaving.roots : leaving.helpers).append({process.pid, process.startTicks});
+            m_leaving.append(leaving);
+        }
         for (const auto &process : group.processes) {
             // Asking to quit goes to the app itself, which then closes its
             // own helpers. Chromium and Electron apps (Discord) crash when
@@ -321,6 +328,24 @@ void Backend::quit(const QString &unit) {
 
 void Backend::forceQuit(const QString &unit) {
     signalUnit(unit, SIGKILL);
+}
+
+bool Backend::finishQuits() {
+    auto alive = [this](const QPair<qint64, quint64> &process) {
+        return Scanner::startTicks(m_options.procRoot, process.first) == process.second;
+    };
+    for (auto it = m_leaving.begin(); it != m_leaving.end();) {
+        if (std::any_of(it->roots.cbegin(), it->roots.cend(), alive)) {
+            ++it;
+            continue;
+        }
+        // The app is gone, so nothing can crash over a missing helper now.
+        for (const auto &helper : it->helpers)
+            if (alive(helper))
+                m_options.sendSignal(helper.first, SIGTERM);
+        it = m_leaving.erase(it);
+    }
+    return !m_leaving.isEmpty();
 }
 
 bool Backend::open(const QString &desktopId) {
