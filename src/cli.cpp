@@ -1,42 +1,22 @@
-// street-cleaner: lists the apps that kept running after their window was
-// closed, and quits them.
+// street-cleaner: the commands, and the door to the window.
+//
+// This program is what the bar panel runs at every look, so it is kept
+// small: it links none of the window's libraries and starts in a fraction of
+// the time. With no command it hands over to street-cleaner-window.
 
 #include <QCoreApplication>
-#include <QFontDatabase>
-#include <QGuiApplication>
-#include <QIcon>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QQmlApplicationEngine>
-#include <QQmlContext>
-#include <QQuickImageProvider>
-#include <QQuickStyle>
 #include <QTextStream>
-#include <QUrl>
+#include <unistd.h>
 
 #include "backend.h"
-#include "theme.h"
-#include "translator.h"
-
-// Hands the launcher's own icons to QML, so each app looks as it does in
-// the app list.
-class IconProvider : public QQuickImageProvider {
-public:
-    IconProvider() : QQuickImageProvider(QQuickImageProvider::Pixmap) {}
-
-    QPixmap requestPixmap(const QString &id, QSize *size, const QSize &requested) override {
-        const int side = requested.width() > 0 ? requested.width() : 64;
-        const QPixmap pixmap = QIcon::fromTheme(id).pixmap(side, side);
-        if (size)
-            *size = pixmap.size();
-        return pixmap;
-    }
-};
 
 // The commands that need no window: the bar panel runs on them, and so can
 // a script. Each prints to stdout, and exits 1 with the reason on stderr.
-static const QStringList commands{"list", "quit", "force", "sweep", "allow", "disallow"};
+static const QStringList commands{"list", "quit", "force", "sweep", "allow", "disallow", "background"};
 
 static int command(const QStringList &arguments) {
     QTextStream out(stdout), err(stderr);
@@ -47,6 +27,16 @@ static int command(const QStringList &arguments) {
     Backend backend(options);
 
     const QString verb = arguments.value(1), target = arguments.value(2);
+    if (verb == "background") {
+        if (target == "on" || target == "off")
+            backend.setBackground(target == "on");
+        else if (!target.isEmpty()) {
+            err << "street-cleaner: background takes on or off\n";
+            return 1;
+        }
+        out << (backend.background() ? "on" : "off") << '\n';
+        return 0;
+    }
     if (verb != "list" && verb != "sweep" && target.isEmpty()) {
         err << "street-cleaner: " << verb << " needs " << (verb.endsWith("allow") ? "an app key" : "a unit") << " from `street-cleaner list --json`\n";
         return 1;
@@ -83,6 +73,7 @@ static int command(const QStringList &arguments) {
         report["problem"] = backend.problem();
         report["leftovers"] = QJsonArray::fromVariantList(backend.leftovers());
         report["known"] = QJsonArray::fromVariantList(backend.known());
+        report["system"] = QJsonObject::fromVariantMap(backend.system());
         out << QJsonDocument(report).toJson(QJsonDocument::Compact) << '\n';
         return 0;
     }
@@ -104,47 +95,11 @@ int main(int argc, char *argv[]) {
         return command(app.arguments());
     }
 
-    QGuiApplication app(argc, argv);
-    app.setApplicationName("street-cleaner");
-    app.setApplicationVersion("0.1.0");
-
-    // App icons live in the hicolor theme and in the pixmaps folder; without
-    // a desktop environment Qt is not told about either.
-    if (QIcon::themeName().isEmpty() || QIcon::themeName() == "hicolor")
-        QIcon::setThemeName("hicolor");
-    QIcon::setFallbackThemeName("hicolor");
-    QIcon::setFallbackSearchPaths(QIcon::fallbackSearchPaths() << "/usr/share/pixmaps");
-
-    // Matches the window to street-cleaner.desktop, so the compositor
-    // (Wayland app_id) and the launcher pick up the installed icon.
-    app.setDesktopFileName("street-cleaner");
-    app.setWindowIcon(QIcon::fromTheme("street-cleaner"));
-
-    QQuickStyle::setStyle("Material");
-
-    // The font picked under Omarchy's Style > Font is the system's monospace
-    // font, the one the bar and its panels are set in.
-    QFont font = app.font();
-    font.setFamily(QFontDatabase::systemFont(QFontDatabase::FixedFont).family());
-    app.setFont(font);
-
-    // Installed before anything is translated, and every qsTr() binding is
-    // re-evaluated when the Omarchy language changes.
-    Translator translator;
-    app.installTranslator(&translator);
-
-    Theme theme;
-    Backend backend;
-
-    QQmlApplicationEngine engine;
-    engine.addImageProvider("appicon", new IconProvider);
-    QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
-    engine.rootContext()->setContextProperty("translator", &translator);
-    engine.rootContext()->setContextProperty("theme", &theme);
-    engine.rootContext()->setContextProperty("backend", &backend);
-    engine.load(QUrl("qrc:/Main.qml"));
-    if (engine.rootObjects().isEmpty())
-        return 1;
-
-    return app.exec();
+    // The window lives beside this program, wherever the two were installed.
+    const QByteArray window =
+        QFileInfo(QFileInfo("/proc/self/exe").canonicalFilePath()).absolutePath().toLocal8Bit() + "/street-cleaner-window";
+    argv[0] = const_cast<char *>(window.constData());
+    execv(window.constData(), argv);
+    QTextStream(stderr) << "street-cleaner: could not start " << window << "\n";
+    return 1;
 }

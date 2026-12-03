@@ -37,11 +37,36 @@ ApplicationWindow {
     }
 
     // Memory held, and the share of one processor core in use right now.
-    function usage(app) {
-        if (app.cpu === undefined || app.cpu < 0)
-            return memory(app.megabytes)
-        return qsTr("%1 · %2% CPU").arg(memory(app.megabytes)).arg(app.cpu.toLocaleString(Qt.locale(), 'f', 0))
+    function percent(value) {
+        const rounded = Math.round(value * 10) / 10
+        return qsTr("%1%").arg(rounded.toLocaleString(Qt.locale(), 'f', rounded % 1 === 0 ? 0 : 1))
     }
+
+    // Memory held with its share of the machine's memory, and the share of
+    // the whole processor in use right now.
+    function usage(app) {
+        const total = backend.system.memoryTotalMb || 0
+        let held = memory(app.megabytes || 0)
+        if (total > 0)
+            held = qsTr("%1 (%2)").arg(held).arg(percent(Math.round((app.megabytes || 0) * 100 / total)))
+        if (app.cpu === undefined || app.cpu < 0)
+            return held
+        return qsTr("%1 · CPU %2").arg(held).arg(percent(app.cpu))
+    }
+
+    // The machine as a whole, to read each app against.
+    readonly property string totalsText: {
+        translator.language
+        const system = backend.system
+        if (!(system.memoryTotalMb > 0))
+            return ""
+        const line = qsTr("Memory %1 of %2 (%3)").arg(memory(system.memoryUsedMb || 0)).arg(memory(system.memoryTotalMb))
+            .arg(percent(Math.round((system.memoryUsedMb || 0) * 100 / system.memoryTotalMb)))
+        return system.cpu >= 0 ? qsTr("%1 · CPU %2").arg(line).arg(percent(system.cpu)) : line
+    }
+
+    // Look often only while this window is the one in use.
+    Binding { target: backend; property: "watching"; value: win.active }
 
     function age(minutes) {
         if (minutes < 1)
@@ -98,6 +123,7 @@ ApplicationWindow {
     Shortcut { sequence: "L"; context: Qt.ApplicationShortcut; onActivated: if (win.current) backend.setAllowed(win.current.key, !win.current.allowed) }
     Shortcut { sequence: "N"; context: Qt.ApplicationShortcut; onActivated: win.showAbsent = !win.showAbsent }
     Shortcut { sequence: "R"; context: Qt.ApplicationShortcut; onActivated: backend.refresh() }
+    Shortcut { sequence: "B"; context: Qt.ApplicationShortcut; onActivated: backend.background = !backend.background }
     Shortcut { sequences: ["Down", "J"]; context: Qt.ApplicationShortcut; onActivated: win.selected = Math.min(win.selected + 1, win.leftovers.length - 1) }
     Shortcut { sequences: ["Up", "K"]; context: Qt.ApplicationShortcut; onActivated: win.selected = Math.max(win.selected - 1, 0) }
 
@@ -156,6 +182,55 @@ ApplicationWindow {
                         color: theme.dim
                         elide: Text.ElideRight
                     }
+
+                    Label {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 4
+                        visible: text !== ""
+                        text: win.totalsText
+                        font.pixelSize: 13
+                        elide: Text.ElideRight
+                    }
+
+                    // On: the crosshair stays in the bar and keeps count
+                    // after this window is closed. Off: closing this window
+                    // ends Street Cleaner altogether.
+                    Row {
+                        Layout.topMargin: 8
+                        spacing: 8
+
+                        Rectangle {
+                            width: 18
+                            height: 18
+                            anchors.verticalCenter: parent.verticalCenter
+                            radius: Math.min(4, theme.radius)
+                            color: backend.background ? theme.accent : "transparent"
+                            border.width: 1
+                            border.color: backend.background ? theme.accent : theme.dim
+
+                            // The tick: two strokes, drawn rather than typed
+                            // so it does not depend on the font.
+                            Rectangle { visible: backend.background; x: 3.5; y: 9; width: 6; height: 2; rotation: 45; color: theme.accentForeground }
+                            Rectangle { visible: backend.background; x: 6; y: 8; width: 10; height: 2; rotation: -50; color: theme.accentForeground }
+                        }
+
+                        Label {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("Run in the background")
+                            font.pixelSize: 13
+                        }
+
+                        Label {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: backend.background ? qsTr("The icon stays in the bar after this window is closed")
+                                                     : qsTr("No icon in the bar; closing this window ends Street Cleaner")
+                            font.pixelSize: 12
+                            color: theme.dim
+                        }
+
+                        TapHandler { onTapped: backend.background = !backend.background }
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    }
                 }
 
                 AccentButton {
@@ -173,11 +248,12 @@ ApplicationWindow {
                 contentHeight: content.implicitHeight
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: ScrollBar {}
+                ScrollBar.vertical: ScrollBar { id: scroll }
 
                 ColumnLayout {
                     id: content
-                    width: flick.width
+                    // The scrollbar gets its own strip beside the rows.
+                    width: flick.width - (flick.contentHeight > flick.height ? scroll.width + 8 : 0)
                     spacing: 2
 
                     SectionTitle { text: qsTr("Still running without a window") }
@@ -323,7 +399,7 @@ ApplicationWindow {
                     rowSpacing: 10
 
                     Repeater {
-                        model: ["↑ ↓", "Space", "A", "L", "N", "R", "?", "Q"]
+                        model: ["↑ ↓", "Space", "A", "L", "N", "R", "B", "?", "Q"]
 
                         Label {
                             required property string modelData
@@ -344,6 +420,7 @@ ApplicationWindow {
                             qsTr("Let the picked app stay, or stop allowing it"),
                             qsTr("Show known apps that are not installed"),
                             qsTr("Look again now"),
+                            qsTr("Run in the background, on or off"),
                             qsTr("Show or hide this list"),
                             qsTr("Close Street Cleaner")
                         ]

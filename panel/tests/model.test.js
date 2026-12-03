@@ -10,12 +10,14 @@ new Function("module", source)(model)
 const Model = model.exports
 
 test("a broken report is empty and marked as failed", () => {
-  assert.deepStrictEqual(Model.parseReport("not json"), { problem: "", leftovers: [], known: [], failed: true })
+  assert.deepStrictEqual(Model.parseReport("not json"), { problem: "", leftovers: [], known: [], system: {}, failed: true })
   assert.strictEqual(Model.parseReport("[]").failed, true)
 })
 
 test("a report keeps its lists and the problem", () => {
-  const report = Model.parseReport(JSON.stringify({ problem: "hyprland", leftovers: [{ unit: "a" }], known: [] }))
+  const report = Model.parseReport(JSON.stringify({ problem: "hyprland", leftovers: [{ unit: "a" }], known: [], system: { cores: 4 } }))
+  assert.strictEqual(report.system.cores, 4)
+  assert.deepStrictEqual(Model.parseReport("{}").system, {})
   assert.strictEqual(report.failed, false)
   assert.strictEqual(report.problem, "hyprland")
   assert.strictEqual(report.leftovers.length, 1)
@@ -34,20 +36,28 @@ test("memory and age read in the largest fitting unit", () => {
   assert.strictEqual(Model.age(3 * 24 * 60), "3 d")
 })
 
-test("the detail line names the tray, the memory and the age", () => {
-  assert.strictEqual(Model.leftoverDetail({ tray: true, megabytes: 420, minutes: 600 }, 3), "In the tray · 420 MB · 3% CPU · 10 h")
-  assert.strictEqual(Model.leftoverDetail({ tray: false, megabytes: 60, minutes: 5, allowed: true }, -1), "Allowed to stay · 60 MB · 5 min")
+test("the detail line names the tray, the memory with its share, the processor and the age", () => {
+  assert.strictEqual(Model.leftoverDetail({ tray: true, megabytes: 420, minutes: 600 }, 3, 7000), "In the tray · 420 MB (6%) · CPU 3% · 10 h")
+  assert.strictEqual(Model.leftoverDetail({ tray: false, megabytes: 60, minutes: 5, allowed: true }, -1, 0), "Allowed to stay · 60 MB · 5 min")
 })
 
-test("processor share is the time used between two looks", () => {
-  assert.strictEqual(Model.cpuShare(undefined, 5, 2000), -1)
-  assert.strictEqual(Model.cpuShare({ cpuSeconds: 5, at: 0 }, 5.5, 2000), 25)
+test("processor share is the time used between two looks, of all cores", () => {
+  assert.strictEqual(Model.cpuShare(undefined, 5, 2000, 4), -1)
+  assert.strictEqual(Model.cpuShare({ cpuSeconds: 5, at: 0 }, 5.5, 2000, 1), 25)
+  assert.strictEqual(Model.cpuShare({ cpuSeconds: 5, at: 0 }, 5.5, 2000, 4), 6.3)
   // A helper that exited takes its time with it; never a negative share.
-  assert.strictEqual(Model.cpuShare({ cpuSeconds: 5, at: 0 }, 4, 2000), 0)
-  const samples = Model.cpuSamples({ leftovers: [{ unit: "u", cpuSeconds: 2 }], known: [{ id: "discord", cpuSeconds: 2 }, { id: "zoom", cpuSeconds: 0 }] }, 10)
-  assert.deepStrictEqual(samples, { u: { cpuSeconds: 2, at: 10 }, "known:discord": { cpuSeconds: 2, at: 10 } })
-  assert.strictEqual(Model.usage(1150, 12), "1.1 GB · 12% CPU")
-  assert.strictEqual(Model.usage(1150, -1), "1.1 GB")
+  assert.strictEqual(Model.cpuShare({ cpuSeconds: 5, at: 0 }, 4, 2000, 4), 0)
+  const samples = Model.cpuSamples({ leftovers: [{ unit: "u", cpuSeconds: 2 }], known: [{ id: "discord", cpuSeconds: 2 }, { id: "zoom", cpuSeconds: 0 }], system: { cpuBusySeconds: 9 } }, 10)
+  assert.deepStrictEqual(samples, { u: { cpuSeconds: 2, at: 10 }, "known:discord": { cpuSeconds: 2, at: 10 }, system: { cpuSeconds: 9, at: 10 } })
+})
+
+test("usage and totals put each number against the machine", () => {
+  assert.strictEqual(Model.usage(1150, 12, 8192), "1.1 GB (14%) · CPU 12%")
+  assert.strictEqual(Model.usage(1150, -1, 0), "1.1 GB")
+  assert.strictEqual(Model.totals({ memoryTotalMb: 6738, memoryUsedMb: 4110 }, 12.4), "Memory 4 of 6.6 GB (61%) · CPU 12.4%")
+  assert.strictEqual(Model.totals({ memoryTotalMb: 6738, memoryUsedMb: 900 }, -1), "Memory 900 MB of 6.6 GB (13%)")
+  assert.strictEqual(Model.totals({}, 5), "")
+  assert.deepStrictEqual(Model.together([{ megabytes: 400, u: 1 }, { megabytes: 200, u: 2 }], app => app.u === 1 ? 0.5 : -1), { megabytes: 600, cpu: 0.5 })
 })
 
 test("force quit is offered only after the app had its time", () => {

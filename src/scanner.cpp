@@ -8,6 +8,10 @@
 #include <QJsonObject>
 #include <QMap>
 #include <QRegularExpression>
+#include <QSaveFile>
+#include <dirent.h>
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace {
@@ -30,9 +34,34 @@ QList<QByteArray> statFields(const QByteArray &stat) {
 
 }
 
-void DesktopIndex::load(const QStringList &directories) {
+QString DesktopIndex::stamp(const QStringList &directories) {
+    QString stamp;
+    for (const auto &directory : directories) {
+        const QFileInfo info(directory);
+        stamp += directory + "@" + (info.exists() ? QString::number(info.lastModified().toMSecsSinceEpoch()) : "-") + ";";
+    }
+    return stamp;
+}
+
+void DesktopIndex::load(const QStringList &directories, const QString &cacheFile) {
     m_entries.clear();
     m_byKey.clear();
+
+    const QString current = stamp(directories);
+    if (!cacheFile.isEmpty()) {
+        const QJsonObject cache = QJsonDocument::fromJson(readFile(cacheFile)).object();
+        if (cache.value("version").toInt() == 1 && cache.value("stamp").toString() == current) {
+            for (const auto &item : cache.value("entries").toArray()) {
+                const QJsonArray fields = item.toArray();
+                m_entries.append({fields.at(0).toString(), fields.at(1).toString(), fields.at(2).toString()});
+            }
+            const QJsonObject keys = cache.value("keys").toObject();
+            for (auto it = keys.begin(); it != keys.end(); ++it)
+                m_byKey.insert(it.key(), it.value().toInt());
+            return;
+        }
+    }
+
     QSet<QString> seen;
     for (const auto &directory : directories) {
         const auto files = QDir(directory).entryList({"*.desktop"}, QDir::Files, QDir::Name);
@@ -82,6 +111,22 @@ void DesktopIndex::load(const QStringList &directories) {
                     m_byKey.insert(key, position);
         }
     }
+
+    if (cacheFile.isEmpty())
+        return;
+    QJsonArray entries;
+    for (const auto &entry : m_entries)
+        entries.append(QJsonArray{entry.id, entry.name, entry.icon});
+    QJsonObject keys;
+    for (auto it = m_byKey.constBegin(); it != m_byKey.constEnd(); ++it)
+        keys.insert(it.key(), it.value());
+    QDir().mkpath(QFileInfo(cacheFile).absolutePath());
+    QSaveFile file(cacheFile);
+    if (file.open(QIODevice::WriteOnly)) {
+        file.write(QJsonDocument(QJsonObject{{"version", 1}, {"stamp", current}, {"entries", entries}, {"keys", keys}})
+                       .toJson(QJsonDocument::Compact));
+        file.commit();
+    }
 }
 
 const DesktopEntry *DesktopIndex::find(const QStringList &keys) const {
@@ -106,14 +151,38 @@ QStringList DesktopIndex::standardDirectories() {
 
 QList<ProcessInfo> Scanner::readProcesses(const QString &procRoot, uint userId) {
     QList<ProcessInfo> processes;
-    const auto names = QDir(procRoot).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
-    for (const auto &name : names) {
-        bool numeric = false;
-        const qint64 pid = name.toLongLong(&numeric);
-        const QString directory = procRoot + "/" + name;
-        if (!numeric || QFileInfo(directory).ownerId() != userId)
+    // Plain system calls for the walk: a machine runs hundreds of processes
+    // and nearly all are dropped here, after one stat and one small read.
+    const QByteArray root = QFile::encodeName(procRoot);
+    DIR *directoryHandle = opendir(root.constData());
+    if (!directoryHandle)
+        return processes;
+    const int rootFd = dirfd(directoryHandle);
+    while (const dirent *item = readdir(directoryHandle)) {
+        if (item->d_name[0] < '1' || item->d_name[0] > '9')
+            continue;
+        struct stat owner;
+        if (fstatat(rootFd, item->d_name, &owner, 0) != 0 || owner.st_uid != userId)
             continue;
 
+        // The unit comes first: most processes are services and shells, and
+        // nothing more is read about those.
+        char path[280], buffer[1024];
+        snprintf(path, sizeof path, "%s/cgroup", item->d_name);
+        const int fd = openat(rootFd, path, O_RDONLY | O_CLOEXEC);
+        if (fd < 0)
+            continue;
+        const ssize_t size = read(fd, buffer, sizeof buffer);
+        close(fd);
+        QString unit;
+        for (const auto &line : QByteArray::fromRawData(buffer, size > 0 ? size : 0).split('\n'))
+            if (line.startsWith("0::"))
+                unit = QString::fromUtf8(line.mid(3)).trimmed();
+        if (!isAppUnit(unit))
+            continue;
+
+        const qint64 pid = QByteArray(item->d_name).toLongLong();
+        const QString directory = procRoot + "/" + QString::fromLatin1(item->d_name);
         const QByteArray stat = readFile(directory + "/stat");
         const auto fields = statFields(stat);
         if (fields.size() < 20)
@@ -121,6 +190,7 @@ QList<ProcessInfo> Scanner::readProcesses(const QString &procRoot, uint userId) 
 
         ProcessInfo process;
         process.pid = pid;
+        process.unit = unit;
         process.parent = fields.at(1).toLongLong();
         process.startTicks = fields.at(19).toULongLong();
         // Time spent on the processor so far, in user code and in the kernel.
@@ -135,12 +205,42 @@ QList<ProcessInfo> Scanner::readProcesses(const QString &procRoot, uint userId) 
         for (const auto &line : readFile(directory + "/status").split('\n'))
             if (line.startsWith("RssAnon:") || line.startsWith("VmSwap:"))
                 process.memoryKb += line.mid(line.indexOf(':') + 1).trimmed().split(' ').value(0).toLongLong();
-        for (const auto &line : readFile(directory + "/cgroup").split('\n'))
-            if (line.startsWith("0::"))
-                process.unit = QString::fromUtf8(line.mid(3)).trimmed();
         processes.append(process);
     }
+    closedir(directoryHandle);
     return processes;
+}
+
+SystemInfo Scanner::systemInfo(const QString &procRoot, long ticksPerSecond) {
+    SystemInfo info;
+    qint64 available = 0;
+    for (const auto &line : readFile(procRoot + "/meminfo").split('\n')) {
+        const qint64 value = line.mid(line.indexOf(':') + 1).trimmed().split(' ').value(0).toLongLong();
+        if (line.startsWith("MemTotal:"))
+            info.memoryTotalKb = value;
+        else if (line.startsWith("MemAvailable:"))
+            available = value;
+    }
+    info.memoryUsedKb = qMax(0LL, info.memoryTotalKb - available);
+
+    int cores = 0;
+    for (const auto &line : readFile(procRoot + "/stat").split('\n')) {
+        if (!line.startsWith("cpu"))
+            break;
+        const auto fields = line.simplified().split(' ');
+        if (fields.value(0) != "cpu") {
+            ++cores;
+            continue;
+        }
+        // Everything but idle and waiting for the disk is work.
+        double ticks = 0;
+        for (int i = 1; i < fields.size() && i <= 8; ++i)
+            if (i != 4 && i != 5)
+                ticks += fields.at(i).toDouble();
+        info.cpuBusySeconds = ticks / ticksPerSecond;
+    }
+    info.cores = qMax(1, cores);
+    return info;
 }
 
 double Scanner::uptime(const QString &procRoot) {

@@ -5,7 +5,7 @@
   "version": "1.0.0",
   "author": "Igor Chesnokov",
   "license": "MIT",
-  "description": "Shows in the bar how many apps are still running after their window was closed, and quits them from a panel. Needs the street-cleaner program from the same repository.",
+  "description": "Shows in the bar how many apps are still running after their window was closed, with the memory and processor each one uses, and quits them from a panel. Needs the street-cleaner program from the same repository.",
   "kinds": [
     "bar-widget"
   ],
@@ -19,17 +19,17 @@
     "allowMultiple": false,
     "defaultSection": "right",
     "defaults": {
-      "refreshIntervalSec": 15
+      "refreshIntervalSec": 120
     },
     "schema": [
       {
         "key": "refreshIntervalSec",
         "type": "integer",
-        "label": "Check interval while the panel is closed (seconds)",
-        "min": 5,
+        "label": "Safety-net check interval while the panel is closed (seconds); a window opening or closing triggers a check by itself",
+        "min": 10,
         "max": 3600,
-        "step": 5,
-        "defaultValue": 15
+        "step": 10,
+        "defaultValue": 120
       }
     ]
   }

@@ -20,6 +20,8 @@ struct Machine {
         QDir(dir.path()).mkpath("proc");
         QDir(dir.path()).mkpath("applications");
         write("proc/uptime", "1000.00 900.00\n");
+        write("proc/meminfo", "MemTotal:       16384000 kB\nMemFree:  100 kB\nMemAvailable:    8192000 kB\n");
+        cpu(0);
         write("clients.json", "[]");
         write("layers.json", "{}");
         write("hyprctl", "#!/bin/sh\ncat \"" + dir.path().toUtf8() + "/$2.json\"\n");
@@ -33,6 +35,12 @@ struct Machine {
         QFile file(dir.filePath(name));
         QVERIFY(file.open(QIODevice::WriteOnly));
         file.write(contents);
+    }
+
+    // The machine's four cores have worked this many seconds in all.
+    void cpu(double busySeconds) {
+        const QByteArray ticks = QByteArray::number(qint64(busySeconds * sysconf(_SC_CLK_TCK)));
+        write("proc/stat", "cpu  " + ticks + " 0 0 5000 100 0 0 0 0 0\ncpu0 1 0 0 0\ncpu1 1 0 0 0\ncpu2 1 0 0 0\ncpu3 1 0 0 0\nintr 5\n");
     }
 
     void desktop(const QString &id, const QString &name, const QString &exec, const QByteArray &extra = {}) {
@@ -69,6 +77,7 @@ struct Machine {
         options.desktopDirectories = {dir.filePath("applications")};
         options.hyprctl = dir.filePath("hyprctl");
         options.configDirectory = dir.filePath("config");
+        options.cacheDirectory = dir.filePath("cache");
         options.trayPids = [this] { return tray; };
         options.sendSignal = [this](qint64 pid, int signal) {
             signalsSent.append({pid, signal});
@@ -258,17 +267,61 @@ private slots:
         machine.process(100, 1, 100, "/opt/discord/Discord", "app-discord-100.scope");
 
         Backend backend(machine.options());
-        QCOMPARE(backend.leftovers().first().toMap()["cpu"].toInt(), -1);
+        QCOMPARE(backend.leftovers().first().toMap()["cpu"].toDouble(), -1.0);
+        QCOMPARE(backend.system()["cpu"].toDouble(), -1.0);
+        QCOMPARE(backend.system()["memoryTotalMb"].toInt(), 16000);
+        QCOMPARE(backend.system()["memoryUsedMb"].toInt(), 8000);
+        QCOMPARE(backend.system()["cores"].toInt(), 4);
 
-        // Half a second of processor time later.
+        // Half a second of processor time later, of one for the whole machine.
         QTest::qWait(250);
         machine.process(100, 1, 100, "/opt/discord/Discord", "app-discord-100.scope", sysconf(_SC_CLK_TCK) / 2);
+        machine.cpu(1);
         backend.refresh();
         const auto row = backend.leftovers().first().toMap();
         QCOMPARE(row["cpuSeconds"].toDouble(), 0.5);
-        QVERIFY2(row["cpu"].toInt() > 100 && row["cpu"].toInt() <= 200, qPrintable(row["cpu"].toString()));
-        QVERIFY(backend.known().first().toMap()["cpu"].toInt() > 100);
+        // About 0.25 s passed on four cores: the app took up to half of them.
+        const double share = row["cpu"].toDouble();
+        QVERIFY2(share > 25 && share <= 50, qPrintable(row["cpu"].toString()));
+        // The machine as a whole worked twice as much as the app.
+        QVERIFY(qAbs(backend.system()["cpu"].toDouble() - qMin(100.0, share * 2)) < 0.3);
+        QVERIFY(backend.known().first().toMap()["cpu"].toDouble() > 25);
         QCOMPARE(backend.known().first().toMap()["megabytes"].toInt(), 120);
+    }
+
+    void launcherEntriesComeFromTheCacheUntilAFolderChanges()
+    {
+        Machine machine;
+        machine.process(100, 1, 100, "/usr/bin/notes", "app-notes-100.scope");
+        { Backend first(machine.options()); QCOMPARE(first.leftovers().size(), 1); }
+        QVERIFY(QFile::exists(machine.dir.filePath("cache/launcher.json")));
+
+        // The cache answers: a rewritten cache file shows up in the list.
+        QFile cache(machine.dir.filePath("cache/launcher.json"));
+        QVERIFY(cache.open(QIODevice::ReadOnly));
+        QByteArray text = cache.readAll();
+        cache.close();
+        machine.write("cache/launcher.json", text.replace("\"Notes\"", "\"Cached\""));
+        { Backend second(machine.options()); QCOMPARE(second.leftovers().first().toMap()["name"].toString(), QString("Cached")); }
+
+        // A new entry changes the folder, and the files are read again.
+        QTest::qWait(20);
+        machine.desktop("other", "Other", "other");
+        Backend third(machine.options());
+        QCOMPARE(third.leftovers().first().toMap()["name"].toString(), QString("Notes"));
+    }
+
+    void backgroundSettingIsOnUntilTurnedOffAndIsKept()
+    {
+        Machine machine;
+        {
+            Backend backend(machine.options());
+            QCOMPARE(backend.background(), true);
+            backend.setBackground(false);
+        }
+        Backend backend(machine.options());
+        QCOMPARE(backend.background(), false);
+        QVERIFY(machine.dir.filePath("config/settings.json").size() > 0);
     }
 
     void knownAppsShowTheirState()

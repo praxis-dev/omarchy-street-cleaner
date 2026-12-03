@@ -5,7 +5,6 @@
 #include <QDBusInterface>
 #include <QDBusReply>
 #include <QDir>
-#include <QIcon>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -14,6 +13,10 @@
 #include <QStandardPaths>
 #include <algorithm>
 #include <csignal>
+#include <cstring>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 namespace {
@@ -38,14 +41,6 @@ QSet<qint64> trayPidsFromBus() {
     return pids;
 }
 
-QString iconFromTheme(const QString &name) {
-    if (name.isEmpty())
-        return {};
-    if (name.startsWith('/'))
-        return QFile::exists(name) ? "file://" + name : QString();
-    return QIcon::hasThemeIcon(name) ? "image://appicon/" + name : QString();
-}
-
 void collectPids(const QJsonValue &value, QSet<qint64> &pids) {
     if (value.isArray()) {
         for (const auto &item : value.toArray())
@@ -66,8 +61,17 @@ void collectPids(const QJsonValue &value, QSet<qint64> &pids) {
 Backend::Backend(const BackendOptions &options, QObject *parent) : QObject(parent), m_options(options) {
     if (m_options.desktopDirectories.isEmpty())
         m_options.desktopDirectories = DesktopIndex::standardDirectories();
-    if (m_options.hyprctl.isEmpty())
-        m_options.hyprctl = QStandardPaths::findExecutable("hyprctl");
+    if (m_options.hyprctl.isEmpty() && m_options.hyprlandSocket.isEmpty()) {
+        const QString signature = qEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE");
+        const QString socket = qEnvironmentVariable("XDG_RUNTIME_DIR") + "/hypr/" + signature + "/.socket.sock";
+        if (!signature.isEmpty() && QFile::exists(socket))
+            m_options.hyprlandSocket = socket;
+        else
+            m_options.hyprctl = QStandardPaths::findExecutable("hyprctl");
+    }
+    if (m_options.cacheDirectory.isEmpty())
+        m_options.cacheDirectory =
+            QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/street-cleaner";
     if (m_options.configDirectory.isEmpty())
         m_options.configDirectory =
             QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/street-cleaner";
@@ -76,10 +80,11 @@ Backend::Backend(const BackendOptions &options, QObject *parent) : QObject(paren
     if (!m_options.sendSignal)
         m_options.sendSignal = [](qint64 pid, int signal) { return ::kill(pid_t(pid), signal) == 0; };
     if (!m_options.resolveIcon)
-        m_options.resolveIcon = iconFromTheme;
+        m_options.resolveIcon = [](const QString &name) { return name; };
 
     m_catalog = Scanner::loadCatalog(m_options.catalogPath);
     loadAllowed();
+    loadSettings();
     refresh();
 
     m_timer.setInterval(2000);
@@ -96,15 +101,13 @@ int Backend::sweepable() const {
 // Everything Hyprland shows for a process: its windows, and its panels and
 // overlays, so a launcher or a bar is never taken for a closed app.
 bool Backend::readWindowPids(QSet<qint64> &pids) const {
-    if (m_options.hyprctl.isEmpty())
-        return false;
     for (const auto &what : {"clients", "layers"}) {
-        QProcess process;
-        process.start(m_options.hyprctl, {"-j", what});
-        if (!process.waitForFinished(1500) || process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
+        bool ok = false;
+        const QByteArray answer = askHyprland(what, ok);
+        if (!ok)
             return false;
         QJsonParseError error;
-        const auto document = QJsonDocument::fromJson(process.readAllStandardOutput(), &error);
+        const auto document = QJsonDocument::fromJson(answer, &error);
         if (error.error != QJsonParseError::NoError)
             return false;
         collectPids(document.isArray() ? QJsonValue(document.array()) : QJsonValue(document.object()), pids);
@@ -112,13 +115,58 @@ bool Backend::readWindowPids(QSet<qint64> &pids) const {
     return true;
 }
 
+QByteArray Backend::askHyprland(const QString &what, bool &ok) const {
+    ok = false;
+    if (!m_options.hyprlandSocket.isEmpty()) {
+        // One request per connection; Hyprland answers and hangs up. A plain
+        // socket, so the command program needs no network library.
+        const QByteArray path = QFile::encodeName(m_options.hyprlandSocket);
+        sockaddr_un address{};
+        address.sun_family = AF_UNIX;
+        if (path.size() >= int(sizeof address.sun_path))
+            return {};
+        memcpy(address.sun_path, path.constData(), path.size());
+        const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        if (fd < 0)
+            return {};
+        // Never wait on a compositor that has stopped answering.
+        const timeval patience{1, 0};
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &patience, sizeof patience);
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &patience, sizeof patience);
+        QByteArray answer;
+        const QByteArray request = "j/" + what.toUtf8();
+        if (::connect(fd, reinterpret_cast<sockaddr *>(&address), sizeof address) == 0
+            && ::write(fd, request.constData(), request.size()) == request.size()) {
+            char buffer[16384];
+            for (ssize_t size; (size = ::read(fd, buffer, sizeof buffer)) > 0;)
+                answer.append(buffer, size);
+        }
+        ::close(fd);
+        ok = !answer.isEmpty();
+        return answer;
+    }
+    if (m_options.hyprctl.isEmpty())
+        return {};
+    QProcess process;
+    process.start(m_options.hyprctl, {"-j", what});
+    if (!process.waitForFinished(1500) || process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
+        return {};
+    ok = true;
+    return process.readAllStandardOutput();
+}
+
 void Backend::refresh() {
     QVariantList leftovers, known;
     QString problem;
     QList<AppGroup> groups;
 
-    DesktopIndex index;
-    index.load(m_options.desktopDirectories);
+    // The launcher entries are read again only after a folder changed.
+    const QString stamp = DesktopIndex::stamp(m_options.desktopDirectories);
+    if (stamp != m_indexStamp) {
+        m_index.load(m_options.desktopDirectories, m_options.cacheDirectory + "/launcher.json");
+        m_indexStamp = stamp;
+    }
+    const DesktopIndex &index = m_index;
 
     QSet<qint64> windowPids;
     if (!readWindowPids(windowPids)) {
@@ -132,21 +180,37 @@ void Backend::refresh() {
     }
 
     const QDateTime now = QDateTime::currentDateTimeUtc();
+    const qint64 at = now.toMSecsSinceEpoch();
     const long ticksPerSecond = sysconf(_SC_CLK_TCK);
+    const SystemInfo machine = Scanner::systemInfo(m_options.procRoot, ticksPerSecond);
 
-    // Share of one processor core since the last look, in percent; -1 on the
-    // first look, when there is nothing to compare with.
+    // Share of the whole processor (all cores) since the last look, in
+    // percent with one decimal; -1 on the first look, when there is nothing
+    // to compare with.
+    auto share = [&](double seconds, const QPair<double, qint64> &before) {
+        if (before.first < 0 || at <= before.second)
+            return -1.0;
+        const double percent = qMax(0.0, seconds - before.first) * 100000.0 / (at - before.second) / machine.cores;
+        return qRound(qMin(100.0, percent) * 10) / 10.0;
+    };
     QHash<QString, QPair<double, qint64>> cpuNow;
-    QHash<QString, int> cpuShare;
+    QHash<QString, double> cpuShare;
     for (const auto &group : groups) {
         const double seconds = double(group.cpuTicks) / ticksPerSecond;
-        const qint64 at = now.toMSecsSinceEpoch();
         cpuNow.insert(group.unit, {seconds, at});
         const auto before = m_cpu.constFind(group.unit);
         if (before != m_cpu.constEnd() && at > before->second)
-            cpuShare.insert(group.unit, qRound(qMax(0.0, seconds - before->first) * 100000.0 / (at - before->second)));
+            cpuShare.insert(group.unit, share(seconds, *before));
     }
     m_cpu = cpuNow;
+
+    QVariantMap system;
+    system["memoryTotalMb"] = int(machine.memoryTotalKb / 1024);
+    system["memoryUsedMb"] = int(machine.memoryUsedKb / 1024 / 10 * 10);
+    system["cores"] = machine.cores;
+    system["cpu"] = share(machine.cpuBusySeconds, m_systemCpu);
+    system["cpuBusySeconds"] = machine.cpuBusySeconds;
+    m_systemCpu = {machine.cpuBusySeconds, at};
 
     QSet<QString> present;
     for (const auto &group : groups) {
@@ -162,7 +226,7 @@ void Backend::refresh() {
         // Rounded so that a list nobody touched does not redraw every poll.
         row["megabytes"] = int(group.memoryKb / 1024 / 10 * 10);
         row["minutes"] = int(group.seconds / 60);
-        row["cpu"] = cpuShare.value(group.unit, -1);
+        row["cpu"] = cpuShare.value(group.unit, -1.0);
         row["cpuSeconds"] = double(group.cpuTicks) / ticksPerSecond;
         row["tray"] = group.tray;
         row["allowed"] = m_allowed.contains(group.key);
@@ -184,14 +248,14 @@ void Backend::refresh() {
         QString state = installed ? "stopped" : "absent";
         qint64 memoryKb = 0;
         double cpuSeconds = 0;
-        int cpu = -1;
+        double cpu = -1;
         for (const auto &group : groups) {
             if (group.catalogId != entry.id)
                 continue;
             memoryKb += group.memoryKb;
             cpuSeconds += double(group.cpuTicks) / ticksPerSecond;
             if (cpuShare.contains(group.unit))
-                cpu = qMax(cpu, 0) + cpuShare.value(group.unit);
+                cpu = qMax(cpu, 0.0) + cpuShare.value(group.unit);
             if (!group.window && group.seconds >= graceSeconds)
                 state = "background";
             else if (state != "background")
@@ -218,8 +282,9 @@ void Backend::refresh() {
     });
 
     m_groups = groups;
-    if (leftovers == m_leftovers && known == m_known && problem == m_problem)
+    if (leftovers == m_leftovers && known == m_known && problem == m_problem && system == m_system)
         return;
+    m_system = system;
     m_leftovers = leftovers;
     m_known = known;
     m_problem = problem;
@@ -273,6 +338,36 @@ void Backend::setAllowed(const QString &key, bool allowed) {
         m_allowed.remove(key);
     saveAllowed();
     refresh();
+}
+
+void Backend::setBackground(bool background) {
+    if (background == m_background)
+        return;
+    m_background = background;
+    QDir().mkpath(m_options.configDirectory);
+    QSaveFile file(m_options.configDirectory + "/settings.json");
+    if (file.open(QIODevice::WriteOnly)) {
+        file.write(QJsonDocument(QJsonObject{{"background", background}}).toJson());
+        file.commit();
+    }
+    emit backgroundChanged();
+}
+
+void Backend::setWatching(bool watching) {
+    if (watching == m_watching)
+        return;
+    m_watching = watching;
+    m_timer.setInterval(watching ? 2000 : 30000);
+    if (watching)
+        refresh();
+    emit watchingChanged();
+}
+
+// On unless the file says otherwise, so a first install shows the bar icon.
+void Backend::loadSettings() {
+    QFile file(m_options.configDirectory + "/settings.json");
+    if (file.open(QIODevice::ReadOnly))
+        m_background = QJsonDocument::fromJson(file.readAll()).object().value("background").toBool(true);
 }
 
 void Backend::loadAllowed() {

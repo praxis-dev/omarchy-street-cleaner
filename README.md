@@ -14,7 +14,7 @@ small app for [Omarchy](https://omarchy.org) that shows two lists:
   is doing now.
 
 It comes in two forms that show the same thing: a **panel in the bar**, a
-broom with the number of apps to quit, and a **window** you open from the
+crosshair with the number of apps to quit, and a **window** you open from the
 app launcher. Both take their colors and font from the current Omarchy
 theme.
 
@@ -33,8 +33,10 @@ An app is listed when all of this holds:
 - none of its processes owns a window, a panel or an overlay in Hyprland;
 - it has been running for more than 8 seconds.
 
-Each app shows the memory it holds (its own memory, in RAM or in swap) and
-the share of one processor core it is using right now.
+Each app shows the memory it holds (its own memory, in RAM or in swap) with
+its share of the machine's memory, and the share of the whole processor (all
+cores) it is using right now. A line at the top gives the machine's totals,
+to read each app against.
 
 Quit asks the app itself to quit (SIGTERM to its main process, the way
 logging out does), so it can save its work and close its own helpers. If
@@ -59,8 +61,13 @@ the copy in `~/.local` and the panel link).
 
 ## The bar panel
 
-The broom is dim while every running app has a window, and shows a number
-when some do not. Click it for the panel; middle-click quits all.
+The crosshair is dim while every running app has a window, and shows a
+number when some do not. Click it for the panel; middle-click quits all.
+
+**Run in the background**, a checkbox in the window (key `B`), decides
+whether Street Cleaner stays after its window is closed. On: the crosshair
+is in the bar and keeps count. Off: there is no icon in the bar and nothing
+of Street Cleaner runs once the window is closed.
 
 | Key | Action |
 |-----|--------|
@@ -88,6 +95,7 @@ Needs Hyprland and Qt 6 (`qt6-base`, `qt6-declarative`, `qt6-svg`,
 | `L` | Let the picked app stay, or stop allowing it |
 | `N` | Show known apps that are not installed |
 | `R` | Look again now |
+| `B` | Run in the background, on or off |
 | `?` | Show the shortcuts |
 | `Q` | Close Street Cleaner |
 
@@ -100,7 +108,25 @@ street-cleaner quit <unit>   # ask one app to quit; the unit is in the JSON
 street-cleaner force <unit>  # kill it
 street-cleaner sweep         # quit all, except those allowed to stay
 street-cleaner allow <key>   # let an app stay; `disallow` takes it back
+street-cleaner background on # keep the bar icon; `off` removes it
 ```
+
+## What it costs
+
+Street Cleaner is built to be nearly free while you are not looking at it.
+
+- Nothing of it stays running. The bar panel is part of the Omarchy shell,
+  and for each look it starts `street-cleaner`, a small program without the
+  window's libraries, which answers in about 12 ms and exits.
+- The panel looks when a window opens or closes (Hyprland tells it), and
+  otherwise every two minutes as a safety net. Only while the panel is open
+  does it look every two seconds.
+- One look reads the unit of each of your processes and stops there for
+  everything that is not an app, asks Hyprland for its windows over its
+  socket, and takes the launcher entries from a cache that is rebuilt only
+  when an app is installed or removed.
+- The window looks every two seconds while it is the active window and
+  every thirty otherwise.
 
 ## Add a known app
 
@@ -111,7 +137,8 @@ launcher names it goes by (`match`, lowercase), and its habit: `tray`,
 ## Develop
 
 ```sh
-bin/build   # builds build/street-cleaner
+bin/build   # builds build/street-cleaner (the commands) and
+            # build/street-cleaner-window (the window)
 bin/test    # runs the program's tests
 node --test panel/tests/ && omarchy plugin validate panel   # the panel's
 ```

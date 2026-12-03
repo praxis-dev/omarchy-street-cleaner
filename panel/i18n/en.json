@@ -35,5 +35,8 @@
   "state.stopped": "Not running",
   "state.absent": "Not installed",
   "keys": "Enter quit · A quit all · L let it stay · N more apps · R look again",
-  "cpu": "%1% CPU"
+  "cpu": "CPU %1",
+  "percent": "%1%",
+  "totals.memory": "Memory %1 of %2",
+  "together": "Together: %1"
 }

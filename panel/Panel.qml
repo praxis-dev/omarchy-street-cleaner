@@ -2,16 +2,21 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
-// Street Cleaner in the bar: a broom with the number of apps that kept
+// Street Cleaner in the bar: a crosshair with the number of apps that kept
 // running after their window was closed, and a panel to quit them. The
 // street-cleaner program does the looking and the quitting; this file only
 // shows its report.
+//
+// It costs nothing while idle: it looks when a window opens or closes, and
+// otherwise only at a long interval, and not at all when "Run in the
+// background" is off in the Street Cleaner window.
 Panel {
   id: root
   moduleName: "praxis-dev.street-cleaner"
@@ -28,6 +33,10 @@ Panel {
   property var known: []
   property string problem: ""
   property bool missing: false
+  property var system: ({})
+  // "Run in the background" from the Street Cleaner window. Off, the bar
+  // icon is gone and nothing runs.
+  property bool background: true
   // When each app was asked to quit, by unit, to offer force quit later.
   property var asked: ({})
   property double now: Date.now()
@@ -52,9 +61,12 @@ Panel {
   readonly property Item panelFlick: panel.loadedContent ? panel.loadedContent.panelFlick : null
 
   readonly property int refreshIntervalSec: {
-    var n = parseInt(String(settings && settings.refreshIntervalSec !== undefined ? settings.refreshIntervalSec : 15), 10)
-    return Math.max(5, Math.min(3600, isFinite(n) ? n : 15))
+    var n = parseInt(String(settings && settings.refreshIntervalSec !== undefined ? settings.refreshIntervalSec : 120), 10)
+    return Math.max(10, Math.min(3600, isFinite(n) ? n : 120))
   }
+  readonly property real totalMb: system && system.memoryTotalMb > 0 ? system.memoryTotalMb : 0
+  readonly property string totalsText: Model.totals(system, shareOf("system"), strings.t, Commons.I18n.formatNumber)
+  readonly property var leftoverSum: Model.together(leftovers, function(app) { return root.shareOf(app.unit) })
 
   // The program may live in ~/.local/bin, which a service's PATH can lack.
   readonly property var program: ["sh", "-c", "PATH=\"$HOME/.local/bin:$PATH\"; exec street-cleaner \"$@\"", "street-cleaner"]
@@ -67,7 +79,7 @@ Panel {
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
   function refresh() {
-    if (!listProcess.running) {
+    if (background && !listProcess.running) {
       listProcess.command = program.concat(["list", "--json"])
       listProcess.running = true
     }
@@ -80,10 +92,12 @@ Panel {
     problem = report.problem
     leftovers = report.leftovers
     known = report.known
+    system = report.system || ({})
     asked = Model.pruneAsked(asked, report.leftovers)
     now = Date.now()
     var fresh = Model.cpuSamples(report, now), share = {}
-    for (var key in fresh) share[key] = Model.cpuShare(samples[key], fresh[key].cpuSeconds, now)
+    var cores = system.cores || 1
+    for (var key in fresh) share[key] = Model.cpuShare(samples[key], fresh[key].cpuSeconds, now, cores)
     samples = fresh
     shares = share
   }
@@ -151,8 +165,51 @@ Panel {
     else if (cursorActive && absent.length > 0) showAbsent = !showAbsent
   }
 
-  implicitWidth: button.implicitWidth
-  implicitHeight: button.implicitHeight
+  visible: background
+  implicitWidth: background ? button.implicitWidth : 0
+  implicitHeight: background ? button.implicitHeight : 0
+
+  onBackgroundChanged: {
+    if (background) refresh()
+    else {
+      close()
+      leftovers = []
+      samples = ({})
+      shares = ({})
+    }
+  }
+
+  FileView {
+    id: settingsFile
+    path: Quickshell.env("HOME") + "/.config/street-cleaner/settings.json"
+    watchChanges: true
+    printErrors: false
+    onLoaded: {
+      var on = true
+      try { on = JSON.parse(text()).background !== false } catch (e) {}
+      root.background = on
+    }
+    onFileChanged: reload()
+    onLoadFailed: root.background = true
+  }
+
+  // A window that opens or closes is the moment something can change: look
+  // shortly after, and once more when a just-started app is old enough to
+  // count as left over.
+  Connections {
+    target: Hyprland
+    enabled: root.background
+    function onRawEvent(event) {
+      var name = event && event.name ? String(event.name) : ""
+      if (name === "closewindow" || name === "openwindow") {
+        soonTimer.restart()
+        laterTimer.restart()
+      }
+    }
+  }
+
+  Timer { id: soonTimer; interval: 1200; onTriggered: root.refresh() }
+  Timer { id: laterTimer; interval: 10000; onTriggered: root.refresh() }
 
   onTargetCountChanged: {
     if (cursorIndex >= targetCount) cursorIndex = Math.max(0, targetCount - 1)
@@ -166,10 +223,11 @@ Panel {
     Qt.callLater(function() { if (panel.loadedContent) panel.loadedContent.forceActiveFocus() })
   }
 
-  // Often while the panel is open or an app is quitting, seldom otherwise.
+  // Often while the panel is open or an app is quitting; otherwise only as
+  // a safety net behind the window events.
   Timer {
-    interval: root.opened || Object.keys(root.asked).length > 0 ? 1500 : root.refreshIntervalSec * 1000
-    running: true
+    interval: root.opened || Object.keys(root.asked).length > 0 ? 2000 : root.refreshIntervalSec * 1000
+    running: root.background
     repeat: true
     triggeredOnStart: true
     onTriggered: root.refresh()
@@ -208,6 +266,7 @@ Panel {
     function refresh(): string { root.refresh(); return "ok" }
     function sweep(): string { root.sweep(); return "ok" }
     function status(): string {
+      if (!root.background) return "off"
       if (root.missing) return "missing"
       if (root.problem !== "") return "problem"
       return root.leftovers.length + " without a window, " + root.sweepable + " to quit"
@@ -218,7 +277,7 @@ Panel {
     id: button
     anchors.fill: parent
     bar: root.bar
-    text: Model.GLYPHS.broom
+    text: Model.GLYPHS.crosshair
     labelText: root.sweepable > 0 ? Commons.I18n.formatNumber(root.sweepable) : ""
     active: root.missing || root.problem !== ""
     dimmed: root.sweepable === 0 && !active
@@ -235,7 +294,7 @@ Panel {
     bar: root.bar
     open: root.opened
     focusTarget: panel.loadedContent
-    contentWidth: panel.fittedContentWidth(Style.space(430))
+    contentWidth: panel.fittedContentWidth(Style.space(460))
     contentHeight: panel.fittedContentHeight(panel.loadedContentHeight, Style.space(620))
 
     content: PanelKeyCatcher {
@@ -262,11 +321,12 @@ Panel {
         boundsBehavior: Flickable.StopAtBounds
         flickableDirection: Flickable.VerticalFlick
         interactive: contentHeight > height
-        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+        ScrollBar.vertical: ScrollBar { id: scroll; policy: ScrollBar.AsNeeded }
 
         Column {
           id: column
-          width: panelFlick.width
+          // Leave the scrollbar its own strip, so it never lies over the text.
+          width: panelFlick.width - (panelFlick.interactive ? scroll.width + Style.space(8) : 0)
           spacing: Style.space(12)
 
           Item {
@@ -290,7 +350,7 @@ Panel {
               iconComponent: Component {
                 Text {
                   textFormat: Text.PlainText
-                  text: Model.GLYPHS.broom
+                  text: Model.GLYPHS.crosshair
                   color: hero.foreground
                   font.family: hero.fontFamily
                   font.pixelSize: Style.font.display
@@ -308,6 +368,18 @@ Panel {
                 }
               }
             }
+          }
+
+          // The machine as a whole, to read each app's share against.
+          Text {
+            textFormat: Text.PlainText
+            visible: text !== "" && !root.missing
+            width: parent.width
+            text: root.totalsText
+            color: root.foreground
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.bodySmall
+            elide: Text.ElideRight
           }
 
           Text {
@@ -344,6 +416,16 @@ Panel {
 
             // Rows follow the count, not the report itself, so the row under
             // the pointer is not rebuilt at every look.
+            Text {
+              textFormat: Text.PlainText
+              visible: root.leftovers.length > 1
+              width: parent.width
+              text: strings.t("together").replace("%1", Model.usage(root.leftoverSum.megabytes, root.leftoverSum.cpu, root.totalMb, strings.t, Commons.I18n.formatNumber))
+              color: root.dim
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+
             Repeater {
               model: root.leftovers.length
               LeftoverRow {
@@ -391,31 +473,18 @@ Panel {
                 width: column.width
                 name: modelData.name || ""
                 icon: modelData.icon || ""
-                detail: modelData.habit ? strings.t("habit." + modelData.habit) : ""
+                // A running app shows what it uses; the others, their habit.
+                detail: running ? Model.usage(modelData.megabytes, root.shareOf("known:" + modelData.id), root.totalMb, strings.t, Commons.I18n.formatNumber)
+                  : (modelData.habit ? strings.t("habit." + modelData.habit) : "")
                 opacity: modelData.state === "absent" ? 0.5 : 1.0
 
-                ColumnLayout {
-                  spacing: Style.space(1)
-
-                  Text {
-                    textFormat: Text.PlainText
-                    Layout.alignment: Qt.AlignRight
-                    text: knownLine.modelData.state ? strings.t("state." + knownLine.modelData.state) : ""
-                    color: knownLine.modelData.state === "background" ? root.foreground : root.dim
-                    font.family: root.fontFamily
-                    font.pixelSize: Style.font.caption
-                    font.bold: knownLine.modelData.state === "background"
-                  }
-
-                  Text {
-                    textFormat: Text.PlainText
-                    Layout.alignment: Qt.AlignRight
-                    visible: knownLine.running
-                    text: knownLine.running ? Model.usage(knownLine.modelData.megabytes, root.shareOf("known:" + knownLine.modelData.id), strings.t, Commons.I18n.formatNumber) : ""
-                    color: root.dim
-                    font.family: root.fontFamily
-                    font.pixelSize: Style.font.caption
-                  }
+                Text {
+                  textFormat: Text.PlainText
+                  text: knownLine.modelData.state ? strings.t("state." + knownLine.modelData.state) : ""
+                  color: knownLine.modelData.state === "background" ? root.foreground : root.dim
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.caption
+                  font.bold: knownLine.modelData.state === "background"
                 }
               }
             }
@@ -580,7 +649,7 @@ Panel {
       anchors.verticalCenter: parent.verticalCenter
       name: row.app.name || ""
       icon: row.app.icon || ""
-      detail: Model.leftoverDetail(row.app, root.shareOf(row.app.unit), strings.t, Commons.I18n.formatNumber)
+      detail: Model.leftoverDetail(row.app, root.shareOf(row.app.unit), root.totalMb, strings.t, Commons.I18n.formatNumber)
       opacity: row.app.allowed ? 0.6 : 1.0
 
       Button {

@@ -18,7 +18,7 @@ link_panel() {
 
 case "${1:-}" in
   --remove)
-    rm -f "$HOME/.local/bin/street-cleaner" "$DATA/applications/street-cleaner.desktop" \
+    rm -f "$HOME/.local/bin/street-cleaner" "$HOME/.local/bin/street-cleaner-window" "$DATA/applications/street-cleaner.desktop" \
       "$DATA/icons/hicolor/scalable/apps/street-cleaner.svg"
     if [ -L "$PLUGIN" ]; then rm -f "$PLUGIN"; fi
     echo "Removed Street Cleaner from $HOME/.local"
@@ -26,6 +26,7 @@ case "${1:-}" in
   --user)
     "$ROOT/bin/build"
     install -Dm755 "$ROOT/build/street-cleaner" "$HOME/.local/bin/street-cleaner"
+    install -Dm755 "$ROOT/build/street-cleaner-window" "$HOME/.local/bin/street-cleaner-window"
     install -Dm644 "$ROOT/pkgbuild/street-cleaner.svg" "$DATA/icons/hicolor/scalable/apps/street-cleaner.svg"
     install -Dm644 "$ROOT/pkgbuild/street-cleaner.desktop" "$DATA/applications/street-cleaner.desktop"
     sed -i "s|^Exec=street-cleaner|Exec=$HOME/.local/bin/street-cleaner|" "$DATA/applications/street-cleaner.desktop"

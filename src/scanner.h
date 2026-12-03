@@ -28,7 +28,12 @@ struct DesktopEntry {
 
 class DesktopIndex {
 public:
-    void load(const QStringList &directories);
+    // Reads the launcher entries, from the cache file when no folder has
+    // changed since it was written: parsing a few hundred files is most of
+    // the work of one look, and they change only when an app is installed.
+    void load(const QStringList &directories, const QString &cacheFile = {});
+    // Changes when an entry is added, replaced or removed in any folder.
+    static QString stamp(const QStringList &directories);
     const DesktopEntry *find(const QStringList &keys) const;
     static QStringList standardDirectories();
 
@@ -65,7 +70,16 @@ struct AppGroup {
     bool tray = false;
 };
 
+// The machine as a whole, to put each app's share against.
+struct SystemInfo {
+    qint64 memoryTotalKb = 0;
+    qint64 memoryUsedKb = 0;
+    int cores = 1;
+    double cpuBusySeconds = 0;
+};
+
 namespace Scanner {
+SystemInfo systemInfo(const QString &procRoot, long ticksPerSecond);
 QList<ProcessInfo> readProcesses(const QString &procRoot, uint userId);
 double uptime(const QString &procRoot);
 quint64 startTicks(const QString &procRoot, qint64 pid);

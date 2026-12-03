@@ -40,7 +40,9 @@ Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl)
             emit changed();
         }
     });
-    m_roundingPoll.setInterval(1000);
+    // Rounding changes with a theme or a config edit, so a slow check is
+    // enough; every theme change asks again at once.
+    m_roundingPoll.setInterval(20000);
     connect(&m_roundingPoll, &QTimer::timeout, this, &Theme::refreshRounding);
     if (!m_hyprctl.isEmpty())
         m_roundingPoll.start();

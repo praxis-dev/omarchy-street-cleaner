@@ -40,5 +40,12 @@
   "Look again now": "Проверить ещё раз сейчас",
   "Show or hide this list": "Показать или скрыть этот список",
   "Close Street Cleaner": "Закрыть Street Cleaner",
-  "%1 · %2% CPU": "%1 · %2% ЦП"
+  "%1%": "%1%",
+  "%1 (%2)": "%1 (%2)",
+  "%1 · CPU %2": "%1 · ЦП %2",
+  "Memory %1 of %2 (%3)": "Память %1 из %2 (%3)",
+  "Run in the background": "Работать в фоне",
+  "The icon stays in the bar after this window is closed": "Значок остаётся на панели после закрытия этого окна",
+  "No icon in the bar; closing this window ends Street Cleaner": "Значка на панели нет; закрытие этого окна завершает Street Cleaner",
+  "Run in the background, on or off": "Работать в фоне: включить или выключить"
 }

@@ -15,8 +15,12 @@
 struct BackendOptions {
     QString procRoot = "/proc";
     QStringList desktopDirectories;
+    // Set to ask this program for the windows; left empty, Hyprland's own
+    // socket is asked directly, which starts no process.
     QString hyprctl;
+    QString hyprlandSocket;
     QString configDirectory;
+    QString cacheDirectory;
     QString catalogPath = ":/catalog.json";
     std::function<QSet<qint64>()> trayPids;
     std::function<bool(qint64, int)> sendSignal;
@@ -30,6 +34,9 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantList known READ known NOTIFY changed)
     Q_PROPERTY(QString problem READ problem NOTIFY changed)
     Q_PROPERTY(int sweepable READ sweepable NOTIFY changed)
+    Q_PROPERTY(QVariantMap system READ system NOTIFY changed)
+    Q_PROPERTY(bool background READ background WRITE setBackground NOTIFY backgroundChanged)
+    Q_PROPERTY(bool watching READ watching WRITE setWatching NOTIFY watchingChanged)
 
 public:
     explicit Backend(const BackendOptions &options = {}, QObject *parent = nullptr);
@@ -38,6 +45,19 @@ public:
     QVariantList known() const { return m_known; }
     QString problem() const { return m_problem; }
     int sweepable() const;
+    // Memory and processor of the whole machine: memoryTotalMb, memoryUsedMb,
+    // cores, cpu (percent of all cores, -1 at the first look), cpuBusySeconds.
+    QVariantMap system() const { return m_system; }
+
+    // Whether Street Cleaner keeps its icon in the bar after the window is
+    // closed. The bar panel reads the same file and hides when this is off.
+    bool background() const { return m_background; }
+    void setBackground(bool background);
+
+    // Looks every two seconds while someone is watching the window, and
+    // seldom while it sits behind other windows.
+    bool watching() const { return m_watching; }
+    void setWatching(bool watching);
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void quit(const QString &unit);
@@ -52,9 +72,13 @@ public:
 
 signals:
     void changed();
+    void backgroundChanged();
+    void watchingChanged();
 
 private:
     bool readWindowPids(QSet<qint64> &pids) const;
+    QByteArray askHyprland(const QString &what, bool &ok) const;
+    void loadSettings();
     void signalUnit(const QString &unit, int signal);
     void loadAllowed();
     void saveAllowed() const;
@@ -70,4 +94,10 @@ private:
     QVariantList m_known;
     QString m_problem;
     QTimer m_timer;
+    DesktopIndex m_index;
+    QString m_indexStamp;
+    QVariantMap m_system;
+    QPair<double, qint64> m_systemCpu{-1, 0};
+    bool m_background = true;
+    bool m_watching = true;
 };

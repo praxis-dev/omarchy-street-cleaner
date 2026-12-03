@@ -18,6 +18,7 @@ build() {
 package() {
   cd "$startdir/.."
   install -Dm755 build/street-cleaner "$pkgdir/usr/bin/street-cleaner"
+  install -Dm755 build/street-cleaner-window "$pkgdir/usr/bin/street-cleaner-window"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 "$startdir/street-cleaner.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/street-cleaner.svg"
   install -Dm644 "$startdir/street-cleaner.desktop" "$pkgdir/usr/share/applications/street-cleaner.desktop"

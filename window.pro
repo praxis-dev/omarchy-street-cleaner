@@ -1,7 +1,7 @@
 QT += core gui qml quick quickcontrols2 dbus
 
 CONFIG += c++17 release
-TARGET = street-cleaner
+TARGET = street-cleaner-window
 TEMPLATE = app
 
 HEADERS += \
@@ -11,7 +11,7 @@ HEADERS += \
     src/translator.h
 
 SOURCES += \
-    src/main.cpp \
+    src/window.cpp \
     src/backend.cpp \
     src/scanner.cpp \
     src/theme.cpp \

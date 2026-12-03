@@ -2,10 +2,15 @@
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-mkdir -p "$ROOT/build"
-cd "$ROOT/build"
 
-qmake6 "$ROOT/street-cleaner.pro"
-make -j"$(nproc)"
+# Two programs: street-cleaner (the commands, small) and
+# street-cleaner-window (the window), side by side in build/.
+for part in cli window; do
+  mkdir -p "$ROOT/build/$part"
+  cd "$ROOT/build/$part"
+  qmake6 "$ROOT/$part.pro"
+  make -j"$(nproc)"
+done
+cp "$ROOT/build/cli/street-cleaner" "$ROOT/build/window/street-cleaner-window" "$ROOT/build/"
 
-echo "Built $ROOT/build/street-cleaner"
+echo "Built $ROOT/build/street-cleaner and street-cleaner-window"

@@ -4,7 +4,8 @@
 // and wording its numbers. Tested with `node --test`.
 
 var GLYPHS = {
-  broom: String.fromCodePoint(0xF00E2),
+  // Two crossed lines.
+  crosshair: String.fromCodePoint(0xF0415),
   pin: String.fromCodePoint(0xF0403),
   pinOff: String.fromCodePoint(0xF0404),
   more: String.fromCodePoint(0xF0140),
@@ -28,7 +29,7 @@ function fill(text, value) {
 
 // The program's JSON report, or an empty one with `failed` set.
 function parseReport(raw) {
-  var empty = { problem: "", leftovers: [], known: [], failed: true }
+  var empty = { problem: "", leftovers: [], known: [], system: {}, failed: true }
   try {
     var data = JSON.parse(raw)
     if (!data || typeof data !== "object" || Array.isArray(data)) return empty
@@ -36,6 +37,7 @@ function parseReport(raw) {
       problem: String(data.problem || ""),
       leftovers: Array.isArray(data.leftovers) ? data.leftovers : [],
       known: Array.isArray(data.known) ? data.known : [],
+      system: data.system && typeof data.system === "object" ? data.system : {},
       failed: false
     }
   } catch (e) {
@@ -63,35 +65,66 @@ function age(minutes, tr, fmt) {
   return fill(t("age.days", "%1 d"), f(Math.floor(minutes / 60 / 24)))
 }
 
-// Share of one processor core between two looks, in whole percent; -1 when
-// there is no earlier look to compare with.
-function cpuShare(before, cpuSeconds, at) {
+// Share of the whole processor (all cores) between two looks, in percent
+// with one decimal; -1 when there is no earlier look to compare with.
+function cpuShare(before, cpuSeconds, at, cores) {
   if (!before || !(at > before.at)) return -1
-  return Math.round(Math.max(0, cpuSeconds - before.cpuSeconds) * 100000 / (at - before.at))
+  var percent = Math.max(0, cpuSeconds - before.cpuSeconds) * 100000 / (at - before.at) / Math.max(1, cores || 1)
+  return Math.round(Math.min(100, percent) * 10) / 10
 }
 
-// Processor time of every running app in a report, by unit or known-app id.
+// Processor time of every running app in a report, by unit or known-app id,
+// and of the machine as a whole under "system".
 function cpuSamples(report, at) {
   var samples = {}
   var rows = (report.leftovers || []).map(function(app) { return [app.unit, app] })
     .concat((report.known || []).map(function(app) { return ["known:" + app.id, app] }))
+  if (report.system) rows.push(["system", { cpuSeconds: report.system.cpuBusySeconds }])
   for (var i = 0; i < rows.length; i++)
     if (rows[i][1].cpuSeconds > 0) samples[rows[i][0]] = { cpuSeconds: rows[i][1].cpuSeconds, at: at }
   return samples
 }
 
-// Memory held and processor share in use: "420 MB · 3% CPU".
-function usage(megabytes, cpu, tr, fmt) {
-  var t = translator(tr), f = formatter(fmt)
+function percent(value, tr, fmt) {
+  return fill(translator(tr)("percent", "%1%"), formatter(fmt)(Math.round(value * 10) / 10))
+}
+
+// Memory held, with its share of the machine's memory, and the share of the
+// processor in use: "420 MB (6%) · CPU 0.3%".
+function usage(megabytes, cpu, totalMb, tr, fmt) {
+  var t = translator(tr)
   var held = memory(megabytes || 0, tr, fmt)
-  return cpu >= 0 ? held + " · " + fill(t("cpu", "%1% CPU"), f(cpu)) : held
+  if (totalMb > 0) held += " (" + percent(Math.round((megabytes || 0) * 100 / totalMb), tr, fmt) + ")"
+  return cpu >= 0 ? held + " · " + fill(t("cpu", "CPU %1"), percent(cpu, tr, fmt)) : held
+}
+
+// The machine as a whole: "Memory 4.1 of 6.6 GB (62%) · CPU 12%".
+function totals(system, cpu, tr, fmt) {
+  var t = translator(tr)
+  if (!system || !(system.memoryTotalMb > 0)) return ""
+  var line = t("totals.memory", "Memory %1 of %2")
+    .replace("%1", memory(system.memoryUsedMb || 0, tr, fmt).replace(/\s*\S+$/, system.memoryUsedMb >= 1024 === system.memoryTotalMb >= 1024 ? "" : "$&"))
+    .replace("%2", memory(system.memoryTotalMb, tr, fmt))
+    + " (" + percent(Math.round((system.memoryUsedMb || 0) * 100 / system.memoryTotalMb), tr, fmt) + ")"
+  return cpu >= 0 ? line + " · " + fill(t("cpu", "CPU %1"), percent(cpu, tr, fmt)) : line
+}
+
+// What the listed apps hold together.
+function together(apps, shareOf) {
+  var megabytes = 0, cpu = -1
+  for (var i = 0; i < apps.length; i++) {
+    megabytes += apps[i].megabytes || 0
+    var share = shareOf(apps[i])
+    if (share >= 0) cpu = Math.max(cpu, 0) + share
+  }
+  return { megabytes: megabytes, cpu: cpu < 0 ? -1 : Math.round(cpu * 10) / 10 }
 }
 
 // The line under a leftover's name: the tray if it hides there, the memory
 // it holds, and for how long it has run.
-function leftoverDetail(app, cpu, tr, fmt) {
+function leftoverDetail(app, cpu, totalMb, tr, fmt) {
   var t = translator(tr)
-  var parts = [usage(app.megabytes, cpu, tr, fmt), age(app.minutes || 0, tr, fmt)]
+  var parts = [usage(app.megabytes, cpu, totalMb, tr, fmt), age(app.minutes || 0, tr, fmt)]
   if (app.tray) parts.unshift(t("where.tray", "In the tray"))
   if (app.allowed) parts.unshift(t("allowed", "Allowed to stay"))
   return parts.join(" · ")
@@ -122,5 +155,5 @@ function absent(known) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { GLYPHS, PATIENCE_MS, parseReport, sweepable, memory, age, cpuShare, cpuSamples, usage, leftoverDetail, quitState, pruneAsked, installed, absent }
+  module.exports = { GLYPHS, PATIENCE_MS, parseReport, sweepable, memory, age, cpuShare, cpuSamples, percent, usage, totals, together, leftoverDetail, quitState, pruneAsked, installed, absent }
 }
