@@ -221,6 +221,7 @@ void Backend::refresh() {
         QVariantMap row;
         row["unit"] = group.unit;
         row["key"] = group.key;
+        row["desktop"] = group.desktopId;
         row["name"] = group.name;
         row["icon"] = m_options.resolveIcon(group.icon);
         // Rounded so that a list nobody touched does not redraw every poll.
@@ -320,6 +321,19 @@ void Backend::quit(const QString &unit) {
 
 void Backend::forceQuit(const QString &unit) {
     signalUnit(unit, SIGKILL);
+}
+
+bool Backend::open(const QString &desktopId) {
+    if (desktopId.isEmpty())
+        return false;
+    if (m_options.launch)
+        return m_options.launch(desktopId);
+    // The way Omarchy's own launcher starts an app: in its own unit, so it
+    // does not live or die with whoever asked.
+    const QString entry = desktopId + ".desktop";
+    if (!QStandardPaths::findExecutable("uwsm-app").isEmpty())
+        return QProcess::startDetached("uwsm-app", {"--", "gtk-launch", entry});
+    return QProcess::startDetached("gtk-launch", {entry});
 }
 
 void Backend::sweep() {

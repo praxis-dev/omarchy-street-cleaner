@@ -25,6 +25,7 @@ struct BackendOptions {
     std::function<QSet<qint64>()> trayPids;
     std::function<bool(qint64, int)> sendSignal;
     std::function<QString(const QString &)> resolveIcon;
+    std::function<bool(const QString &)> launch;
     bool poll = true;
 };
 
@@ -63,6 +64,9 @@ public:
     Q_INVOKABLE void quit(const QString &unit);
     Q_INVOKABLE void forceQuit(const QString &unit);
     Q_INVOKABLE void sweep();
+    // Starts the app from its launcher entry, which for an app that is
+    // already running brings its window back.
+    Q_INVOKABLE bool open(const QString &desktopId);
     Q_INVOKABLE void setAllowed(const QString &key, bool allowed);
 
     // An app younger than this may simply not have opened its window yet.

@@ -55,6 +55,8 @@ struct CatalogEntry {
 struct AppGroup {
     QString unit;
     QString key;
+    // The launcher entry that opens the app again; empty when it has none.
+    QString desktopId;
     QString name;
     QString icon;
     QString catalogId;

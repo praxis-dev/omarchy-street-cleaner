@@ -138,6 +138,14 @@ Panel {
       if (!leftovers[i].allowed && quitState(leftovers[i]) !== "closing") quit(leftovers[i])
   }
 
+  // The open panel holds keyboard focus, and a window that comes up without
+  // focus stays hidden behind a fullscreen app. Close first.
+  function openApp(app) {
+    if (!app || !app.desktop) return
+    root.close()
+    run(["open", app.desktop])
+  }
+
   function toggleAllowed(app) {
     run([app.allowed ? "disallow" : "allow", app.key])
   }
@@ -293,7 +301,7 @@ Panel {
     bar: root.bar
     open: root.opened
     focusTarget: panel.loadedContent
-    contentWidth: panel.fittedContentWidth(Style.space(460))
+    contentWidth: panel.fittedContentWidth(Style.space(500))
     contentHeight: panel.fittedContentHeight(panel.loadedContentHeight, Style.space(620))
 
     content: PanelKeyCatcher {
@@ -309,6 +317,7 @@ Panel {
         else if (t === "a" || t === "A") root.sweep()
         else if (t === "n" || t === "N") root.showAbsent = !root.showAbsent
         else if ((t === "l" || t === "L") && root.cursorApp) root.toggleAllowed(root.cursorApp)
+        else if ((t === "o" || t === "O") && root.cursorApp) root.openApp(root.cursorApp)
       }
 
       Flickable {
@@ -545,6 +554,10 @@ Panel {
     property string name: ""
     property string icon: ""
     property string detail: ""
+    // A short dim note on the name's own line.
+    property string tag: ""
+    // Wrap the dim line rather than cut it: for numbers that must all show.
+    property bool wrapDetail: false
     default property alias trailing: trailingRow.data
     readonly property string source: root.iconSource(icon)
 
@@ -593,14 +606,31 @@ Panel {
         Layout.fillWidth: true
         spacing: Style.space(1)
 
-        Text {
-          textFormat: Text.PlainText
+        RowLayout {
           Layout.fillWidth: true
-          text: line.name
-          color: root.foreground
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.body
-          elide: Text.ElideRight
+          spacing: Style.space(8)
+
+          Text {
+            textFormat: Text.PlainText
+            Layout.fillWidth: line.tag === ""
+            Layout.maximumWidth: lineText.width
+            text: line.name
+            color: root.foreground
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.body
+            elide: Text.ElideRight
+          }
+
+          Text {
+            textFormat: Text.PlainText
+            Layout.fillWidth: true
+            visible: line.tag !== ""
+            text: line.tag
+            color: root.dim
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
+            elide: Text.ElideRight
+          }
         }
 
         Text {
@@ -611,7 +641,8 @@ Panel {
           color: root.dim
           font.family: root.fontFamily
           font.pixelSize: Style.font.caption
-          elide: Text.ElideRight
+          elide: line.wrapDetail ? Text.ElideNone : Text.ElideRight
+          wrapMode: line.wrapDetail ? Text.WordWrap : Text.NoWrap
         }
       }
 
@@ -648,7 +679,9 @@ Panel {
       anchors.verticalCenter: parent.verticalCenter
       name: row.app.name || ""
       icon: row.app.icon || ""
+      tag: Model.leftoverTag(row.app, strings.t)
       detail: Model.leftoverDetail(row.app, root.shareOf(row.app.unit), root.totalMb, strings.t, Commons.I18n.formatNumber)
+      wrapDetail: true
       opacity: row.app.allowed ? 0.6 : 1.0
 
       Button {
@@ -658,6 +691,16 @@ Panel {
         fontFamily: root.fontFamily
         onHovered: function(on) { if (on) root.setCursor(row.targetIndex) }
         onClicked: root.toggleAllowed(row.app)
+      }
+
+      Button {
+        visible: (row.app.desktop || "") !== ""
+        text: strings.t("open")
+        bordered: true
+        foreground: root.foreground
+        fontFamily: root.fontFamily
+        onHovered: function(on) { if (on) root.setCursor(row.targetIndex) }
+        onClicked: root.openApp(row.app)
       }
 
       Button {

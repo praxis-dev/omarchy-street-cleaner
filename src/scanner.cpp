@@ -385,6 +385,7 @@ QList<AppGroup> Scanner::group(const QList<ProcessInfo> &processes, const QSet<q
         const DesktopEntry *entry = index.find(keys);
         if (entry) {
             group.key = entry->id;
+            group.desktopId = entry->id;
             group.name = entry->name;
             group.icon = entry->icon;
             keys.prepend(entry->id.toLower());

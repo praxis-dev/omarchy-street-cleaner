@@ -47,5 +47,6 @@
   "Run in the background": "Работать в фоне",
   "The icon stays in the bar after this window is closed": "Значок остаётся на панели после закрытия этого окна",
   "No icon in the bar; closing this window ends Street Cleaner": "Значка на панели нет; закрытие этого окна завершает Street Cleaner",
-  "Run in the background, on or off": "Работать в фоне: включить или выключить"
+  "Run in the background, on or off": "Работать в фоне: включить или выключить",
+  "Open the picked app's window again": "Снова открыть окно выбранного приложения"
 }

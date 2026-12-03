@@ -324,6 +324,28 @@ private slots:
         QVERIFY(machine.dir.filePath("config/settings.json").size() > 0);
     }
 
+    void openStartsTheAppFromItsLauncherEntry()
+    {
+        Machine machine;
+        machine.process(100, 1, 100, "/opt/discord/Discord", "app-discord-100.scope");
+        machine.process(200, 1, 100, "/usr/lib/chatgpt/ChatGPT", "app-org.chromium.Chromium-200.scope");
+        QStringList launched;
+        auto options = machine.options();
+        options.launch = [&](const QString &id) { launched.append(id); return true; };
+
+        Backend backend(options);
+        QHash<QString, QString> desktop;
+        for (const auto &row : backend.leftovers())
+            desktop.insert(row.toMap()["name"].toString(), row.toMap()["desktop"].toString());
+        QCOMPARE(desktop.value("Discord"), QString("discord"));
+        // Known from the catalog only: nothing to open it with.
+        QCOMPARE(desktop.value("ChatGPT"), QString());
+
+        QVERIFY(backend.open("discord"));
+        QVERIFY(!backend.open(""));
+        QCOMPARE(launched, QStringList{"discord"});
+    }
+
     void knownAppsShowTheirState()
     {
         Machine machine;

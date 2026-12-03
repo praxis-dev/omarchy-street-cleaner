@@ -123,6 +123,7 @@ ApplicationWindow {
     Shortcut { sequence: "L"; context: Qt.ApplicationShortcut; onActivated: if (win.current) backend.setAllowed(win.current.key, !win.current.allowed) }
     Shortcut { sequence: "N"; context: Qt.ApplicationShortcut; onActivated: win.showAbsent = !win.showAbsent }
     Shortcut { sequence: "R"; context: Qt.ApplicationShortcut; onActivated: backend.refresh() }
+    Shortcut { sequence: "O"; context: Qt.ApplicationShortcut; onActivated: if (win.current && win.current.desktop) backend.open(win.current.desktop) }
     Shortcut { sequence: "B"; context: Qt.ApplicationShortcut; onActivated: backend.background = !backend.background }
     Shortcut { sequences: ["Down", "J"]; context: Qt.ApplicationShortcut; onActivated: win.selected = Math.min(win.selected + 1, win.leftovers.length - 1) }
     Shortcut { sequences: ["Up", "K"]; context: Qt.ApplicationShortcut; onActivated: win.selected = Math.max(win.selected - 1, 0) }
@@ -289,6 +290,17 @@ ApplicationWindow {
 
                             Button {
                                 flat: true
+                                visible: (modelData.desktop || "") !== ""
+                                text: qsTr("Open")
+                                Material.roundedScale: theme.radius
+                                onClicked: {
+                                    win.selected = index
+                                    backend.open(modelData.desktop)
+                                }
+                            }
+
+                            Button {
+                                flat: true
                                 text: modelData.allowed ? qsTr("Stop allowing") : qsTr("Let it stay")
                                 Material.roundedScale: theme.radius
                                 onClicked: {
@@ -399,7 +411,7 @@ ApplicationWindow {
                     rowSpacing: 10
 
                     Repeater {
-                        model: ["↑ ↓", "Space", "A", "L", "N", "R", "B", "?", "Q"]
+                        model: ["↑ ↓", "Space", "O", "A", "L", "N", "R", "B", "?", "Q"]
 
                         Label {
                             required property string modelData
@@ -416,6 +428,7 @@ ApplicationWindow {
                         model: [
                             qsTr("Pick an app"),
                             qsTr("Quit the picked app"),
+                            qsTr("Open the picked app's window again"),
                             qsTr("Quit all, except those allowed to stay"),
                             qsTr("Let the picked app stay, or stop allowing it"),
                             qsTr("Show known apps that are not installed"),

@@ -8,6 +8,7 @@ var GLYPHS = {
   crosshair: String.fromCodePoint(0xF0415),
   pin: String.fromCodePoint(0xF0403),
   pinOff: String.fromCodePoint(0xF0404),
+  open: String.fromCodePoint(0xF03CC),
   more: String.fromCodePoint(0xF0140),
   less: String.fromCodePoint(0xF0143)
 }
@@ -81,7 +82,8 @@ function cpuSamples(report, at) {
     .concat((report.known || []).map(function(app) { return ["known:" + app.id, app] }))
   if (report.system) rows.push(["system", { cpuSeconds: report.system.cpuBusySeconds }])
   for (var i = 0; i < rows.length; i++)
-    if (rows[i][1].cpuSeconds > 0) samples[rows[i][0]] = { cpuSeconds: rows[i][1].cpuSeconds, at: at }
+    // An app that has used no processor time at all still counts: it shows 0%.
+    if (rows[i][1].cpuSeconds >= 0) samples[rows[i][0]] = { cpuSeconds: rows[i][1].cpuSeconds, at: at }
   return samples
 }
 
@@ -120,14 +122,19 @@ function together(apps, shareOf) {
   return { megabytes: megabytes, cpu: cpu < 0 ? -1 : Math.round(cpu * 10) / 10 }
 }
 
-// The line under a leftover's name: the tray if it hides there, the memory
-// it holds, and for how long it has run.
-function leftoverDetail(app, cpu, totalMb, tr, fmt) {
-  var t = translator(tr)
-  var parts = [usage(app.megabytes, cpu, totalMb, tr, fmt), age(app.minutes || 0, tr, fmt)]
-  if (app.tray) parts.unshift(t("where.tray", "In the tray"))
-  if (app.allowed) parts.unshift(t("allowed", "Allowed to stay"))
+// Beside a leftover's name: the tray if it hides there, and whether it is
+// allowed to stay.
+function leftoverTag(app, tr) {
+  var t = translator(tr), parts = []
+  if (app.tray) parts.push(t("where.tray", "In the tray"))
+  if (app.allowed) parts.push(t("allowed", "Allowed to stay"))
   return parts.join(" · ")
+}
+
+// The line under a leftover's name: the memory it holds, the processor it
+// uses, and for how long it has run.
+function leftoverDetail(app, cpu, totalMb, tr, fmt) {
+  return usage(app.megabytes, cpu, totalMb, tr, fmt) + " · " + age(app.minutes || 0, tr, fmt)
 }
 
 // "idle", "closing" while the app has its few seconds to quit, "stubborn" after.
@@ -155,5 +162,5 @@ function absent(known) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { GLYPHS, PATIENCE_MS, parseReport, sweepable, memory, age, cpuShare, cpuSamples, percent, usage, totals, together, leftoverDetail, quitState, pruneAsked, installed, absent }
+  module.exports = { GLYPHS, PATIENCE_MS, parseReport, sweepable, memory, age, cpuShare, cpuSamples, percent, usage, totals, together, leftoverTag, leftoverDetail, quitState, pruneAsked, installed, absent }
 }

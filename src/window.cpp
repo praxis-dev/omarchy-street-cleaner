@@ -33,7 +33,7 @@ public:
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     app.setApplicationName("street-cleaner");
-    app.setApplicationVersion("0.2.0");
+    app.setApplicationVersion("0.2.1");
 
     // App icons live in the hicolor theme and in the pixmaps folder; without
     // a desktop environment Qt is not told about either.

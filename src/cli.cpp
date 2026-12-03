@@ -16,7 +16,7 @@
 
 // The commands that need no window: the bar panel runs on them, and so can
 // a script. Each prints to stdout, and exits 1 with the reason on stderr.
-static const QStringList commands{"list", "quit", "force", "sweep", "allow", "disallow", "background"};
+static const QStringList commands{"list", "quit", "force", "sweep", "allow", "disallow", "background", "open"};
 
 static int command(const QStringList &arguments) {
     QTextStream out(stdout), err(stderr);
@@ -35,6 +35,13 @@ static int command(const QStringList &arguments) {
             return 1;
         }
         out << (backend.background() ? "on" : "off") << '\n';
+        return 0;
+    }
+    if (verb == "open") {
+        if (target.isEmpty() || !backend.open(target)) {
+            err << "street-cleaner: open needs a launcher entry name, the `desktop` value from `street-cleaner list --json`\n";
+            return 1;
+        }
         return 0;
     }
     if (verb != "list" && verb != "sweep" && target.isEmpty()) {

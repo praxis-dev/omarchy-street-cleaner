@@ -73,6 +73,7 @@ of Street Cleaner runs once the window is closed.
 |-----|--------|
 | `↑` `↓` | Pick an app |
 | `Enter` | Quit the picked app (force quit once it has ignored a quit) |
+| `O` | Open the picked app's window again |
 | `A` | Quit all, except those allowed to stay |
 | `L` | Let the picked app stay, or stop allowing it |
 | `N` | Show known apps that are not installed |
@@ -91,6 +92,7 @@ Needs Hyprland and Qt 6 (`qt6-base`, `qt6-declarative`, `qt6-svg`,
 |-----|--------|
 | `↑` `↓` | Pick an app |
 | `Space` | Quit the picked app |
+| `O` | Open the picked app's window again |
 | `A` | Quit all, except those allowed to stay |
 | `L` | Let the picked app stay, or stop allowing it |
 | `N` | Show known apps that are not installed |
@@ -106,6 +108,8 @@ street-cleaner list          # one line per app running without a window
 street-cleaner list --json   # leftovers and known apps as JSON
 street-cleaner quit <unit>   # ask one app to quit; the unit is in the JSON
 street-cleaner force <unit>  # kill it
+street-cleaner open <name>   # open an app's window again; the name is the
+                             # `desktop` value in the JSON
 street-cleaner sweep         # quit all, except those allowed to stay
 street-cleaner allow <key>   # let an app stay; `disallow` takes it back
 street-cleaner background on # keep the bar icon; `off` removes it
