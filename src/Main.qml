@@ -124,9 +124,54 @@ ApplicationWindow {
     Shortcut { sequence: "N"; context: Qt.ApplicationShortcut; onActivated: win.showAbsent = !win.showAbsent }
     Shortcut { sequence: "R"; context: Qt.ApplicationShortcut; onActivated: backend.refresh() }
     Shortcut { sequence: "O"; context: Qt.ApplicationShortcut; onActivated: if (win.current && win.current.desktop) backend.open(win.current.desktop) }
+    Shortcut { sequence: "K"; context: Qt.ApplicationShortcut; enabled: backend.background; onActivated: backend.autokill = !backend.autokill }
     Shortcut { sequence: "B"; context: Qt.ApplicationShortcut; onActivated: backend.background = !backend.background }
-    Shortcut { sequences: ["Down", "J"]; context: Qt.ApplicationShortcut; onActivated: win.selected = Math.min(win.selected + 1, win.leftovers.length - 1) }
-    Shortcut { sequences: ["Up", "K"]; context: Qt.ApplicationShortcut; onActivated: win.selected = Math.max(win.selected - 1, 0) }
+    Shortcut { sequence: "Down"; context: Qt.ApplicationShortcut; onActivated: win.selected = Math.min(win.selected + 1, win.leftovers.length - 1) }
+    Shortcut { sequence: "Up"; context: Qt.ApplicationShortcut; onActivated: win.selected = Math.max(win.selected - 1, 0) }
+
+    // A tick box with its label and a quiet note beside it.
+    component CheckLine: Row {
+        id: check
+        property bool checked: false
+        property bool available: true
+        property string label
+        property string note
+        signal toggled()
+
+        spacing: 8
+        opacity: available ? 1 : 0.5
+
+        Rectangle {
+            width: 18
+            height: 18
+            anchors.verticalCenter: parent.verticalCenter
+            radius: Math.min(4, theme.radius)
+            color: check.checked ? theme.accent : "transparent"
+            border.width: 1
+            border.color: check.checked ? theme.accent : theme.dim
+
+            // The tick: two strokes, drawn rather than typed so it does not
+            // depend on the font.
+            Rectangle { visible: check.checked; x: 3.5; y: 9; width: 6; height: 2; rotation: 45; color: theme.accentForeground }
+            Rectangle { visible: check.checked; x: 6; y: 8; width: 10; height: 2; rotation: -50; color: theme.accentForeground }
+        }
+
+        Label {
+            anchors.verticalCenter: parent.verticalCenter
+            text: check.label
+            font.pixelSize: 13
+        }
+
+        Label {
+            anchors.verticalCenter: parent.verticalCenter
+            text: check.note
+            font.pixelSize: 12
+            color: theme.dim
+        }
+
+        TapHandler { enabled: check.available; onTapped: check.toggled() }
+        HoverHandler { cursorShape: check.available ? Qt.PointingHandCursor : Qt.ArrowCursor }
+    }
 
     component SectionTitle: Label {
         Layout.fillWidth: true
@@ -196,41 +241,26 @@ ApplicationWindow {
                     // On: the crosshair stays in the bar and keeps count
                     // after this window is closed. Off: closing this window
                     // ends Street Cleaner altogether.
-                    Row {
+                    CheckLine {
                         Layout.topMargin: 8
-                        spacing: 8
+                        checked: backend.background
+                        label: qsTr("Run in the background")
+                        note: backend.background ? qsTr("The icon stays in the bar after this window is closed")
+                                                 : qsTr("No icon in the bar; closing this window ends Street Cleaner")
+                        onToggled: backend.background = !backend.background
+                    }
 
-                        Rectangle {
-                            width: 18
-                            height: 18
-                            anchors.verticalCenter: parent.verticalCenter
-                            radius: Math.min(4, theme.radius)
-                            color: backend.background ? theme.accent : "transparent"
-                            border.width: 1
-                            border.color: backend.background ? theme.accent : theme.dim
-
-                            // The tick: two strokes, drawn rather than typed
-                            // so it does not depend on the font.
-                            Rectangle { visible: backend.background; x: 3.5; y: 9; width: 6; height: 2; rotation: 45; color: theme.accentForeground }
-                            Rectangle { visible: backend.background; x: 6; y: 8; width: 10; height: 2; rotation: -50; color: theme.accentForeground }
-                        }
-
-                        Label {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: qsTr("Run in the background")
-                            font.pixelSize: 13
-                        }
-
-                        Label {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: backend.background ? qsTr("The icon stays in the bar after this window is closed")
-                                                     : qsTr("No icon in the bar; closing this window ends Street Cleaner")
-                            font.pixelSize: 12
-                            color: theme.dim
-                        }
-
-                        TapHandler { onTapped: backend.background = !backend.background }
-                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    // The bar panel does the quitting, so this needs the
+                    // setting above.
+                    CheckLine {
+                        Layout.topMargin: 2
+                        available: backend.background
+                        checked: backend.autokill
+                        label: qsTr("Autokill")
+                        note: !backend.background ? qsTr("Needs Run in the background")
+                            : backend.autokill ? qsTr("An app is quit a few seconds after its last window is closed, unless you let it stay")
+                                               : qsTr("Apps keep running after their window is closed until you quit them")
+                        onToggled: backend.autokill = !backend.autokill
                     }
                 }
 
@@ -411,7 +441,7 @@ ApplicationWindow {
                     rowSpacing: 10
 
                     Repeater {
-                        model: ["↑ ↓", "Space", "O", "A", "L", "N", "R", "B", "?", "Q"]
+                        model: ["↑ ↓", "Space", "O", "A", "L", "N", "R", "B", "K", "?", "Q"]
 
                         Label {
                             required property string modelData
@@ -434,6 +464,7 @@ ApplicationWindow {
                             qsTr("Show known apps that are not installed"),
                             qsTr("Look again now"),
                             qsTr("Run in the background, on or off"),
+                            qsTr("Autokill, on or off"),
                             qsTr("Show or hide this list"),
                             qsTr("Close Street Cleaner")
                         ]

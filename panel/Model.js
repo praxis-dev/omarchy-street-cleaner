@@ -9,6 +9,8 @@ var GLYPHS = {
   pin: String.fromCodePoint(0xF0403),
   pinOff: String.fromCodePoint(0xF0404),
   open: String.fromCodePoint(0xF03CC),
+  checked: String.fromCodePoint(0xF0132),
+  unchecked: String.fromCodePoint(0xF0131),
   more: String.fromCodePoint(0xF0140),
   less: String.fromCodePoint(0xF0143)
 }
@@ -30,7 +32,7 @@ function fill(text, value) {
 
 // The program's JSON report, or an empty one with `failed` set.
 function parseReport(raw) {
-  var empty = { problem: "", leftovers: [], known: [], system: {}, failed: true }
+  var empty = { problem: "", leftovers: [], known: [], system: {}, windowed: [], failed: true }
   try {
     var data = JSON.parse(raw)
     if (!data || typeof data !== "object" || Array.isArray(data)) return empty
@@ -39,6 +41,7 @@ function parseReport(raw) {
       leftovers: Array.isArray(data.leftovers) ? data.leftovers : [],
       known: Array.isArray(data.known) ? data.known : [],
       system: data.system && typeof data.system === "object" ? data.system : {},
+      windowed: Array.isArray(data.windowed) ? data.windowed : [],
       failed: false
     }
   } catch (e) {
@@ -143,6 +146,42 @@ function quitState(askedAt, now) {
   return now - askedAt < PATIENCE_MS ? "closing" : "stubborn"
 }
 
+// How long an app must have been without a window before autokill quits it.
+// Some apps close one window and open the next a moment later (a sign-in or
+// update window, then the main one); those must not be caught in between.
+var AUTOKILL_MS = 4000
+
+// Autokill's memory of the running apps, by unit: `seen` marks an app that
+// has had a window while the panel was watching, `since` when it was first
+// found without one. Apps that are gone are dropped.
+function trackWindows(tracked, report, now) {
+  var next = {}
+  for (var i = 0; i < report.windowed.length; i++) next[report.windowed[i]] = { seen: true, since: 0 }
+  for (var j = 0; j < report.leftovers.length; j++) {
+    var unit = report.leftovers[j].unit, before = tracked[unit] || { seen: false, since: 0 }
+    next[unit] = { seen: before.seen, since: before.since || now }
+  }
+  return next
+}
+
+// The apps autokill should quit now: their window was closed while the panel
+// was watching, they have stayed without one long enough, they are not
+// allowed to stay, and they have not been asked already.
+function autokillTargets(tracked, leftovers, asked, now) {
+  return leftovers.filter(function(app) {
+    var entry = tracked[app.unit]
+    return !!entry && entry.seen && !app.allowed && !asked[app.unit] && now - entry.since >= AUTOKILL_MS
+  })
+}
+
+// True while autokill is counting down on some app, so the panel keeps looking.
+function autokillWaiting(tracked, leftovers, asked) {
+  return leftovers.some(function(app) {
+    var entry = tracked[app.unit]
+    return !!entry && entry.seen && !app.allowed && !asked[app.unit]
+  })
+}
+
 // Forget the apps that are gone, so a later launch starts clean.
 function pruneAsked(asked, leftovers) {
   var kept = {}
@@ -162,5 +201,5 @@ function absent(known) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { GLYPHS, PATIENCE_MS, parseReport, sweepable, memory, age, cpuShare, cpuSamples, percent, usage, totals, together, leftoverTag, leftoverDetail, quitState, pruneAsked, installed, absent }
+  module.exports = { GLYPHS, PATIENCE_MS, parseReport, sweepable, memory, age, cpuShare, cpuSamples, percent, usage, totals, together, leftoverTag, leftoverDetail, quitState, AUTOKILL_MS, trackWindows, autokillTargets, autokillWaiting, pruneAsked, installed, absent }
 }

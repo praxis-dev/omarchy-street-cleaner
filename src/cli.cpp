@@ -16,7 +16,7 @@
 
 // The commands that need no window: the bar panel runs on them, and so can
 // a script. Each prints to stdout, and exits 1 with the reason on stderr.
-static const QStringList commands{"list", "quit", "force", "sweep", "allow", "disallow", "background", "open"};
+static const QStringList commands{"list", "quit", "force", "sweep", "allow", "disallow", "background", "autokill", "open"};
 
 // Gives the apps a few seconds to go, then asks the helpers they left behind
 // to quit as well. An app that is still there after that is left alone:
@@ -35,14 +35,18 @@ static int command(const QStringList &arguments) {
     Backend backend(options);
 
     const QString verb = arguments.value(1), target = arguments.value(2);
-    if (verb == "background") {
-        if (target == "on" || target == "off")
-            backend.setBackground(target == "on");
-        else if (!target.isEmpty()) {
-            err << "street-cleaner: background takes on or off\n";
+    if (verb == "background" || verb == "autokill") {
+        const bool isBackground = verb == "background";
+        if (target == "on" || target == "off") {
+            if (isBackground)
+                backend.setBackground(target == "on");
+            else
+                backend.setAutokill(target == "on");
+        } else if (!target.isEmpty()) {
+            err << "street-cleaner: " << verb << " takes on or off\n";
             return 1;
         }
-        out << (backend.background() ? "on" : "off") << '\n';
+        out << ((isBackground ? backend.background() : backend.autokill()) ? "on" : "off") << '\n';
         return 0;
     }
     if (verb == "open") {
@@ -92,6 +96,7 @@ static int command(const QStringList &arguments) {
         report["leftovers"] = QJsonArray::fromVariantList(backend.leftovers());
         report["known"] = QJsonArray::fromVariantList(backend.known());
         report["system"] = QJsonObject::fromVariantMap(backend.system());
+        report["windowed"] = QJsonArray::fromStringList(backend.windowed());
         out << QJsonDocument(report).toJson(QJsonDocument::Compact) << '\n';
         return 0;
     }

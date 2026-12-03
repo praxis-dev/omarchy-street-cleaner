@@ -34,10 +34,13 @@
   "state.open": "Open",
   "state.stopped": "Not running",
   "state.absent": "Not installed",
-  "keys": "Enter quit · O open · A quit all · L let it stay · N more apps · R look again",
+  "keys": "Enter quit · O open · A quit all · L let it stay · K autokill · N more apps · R look again",
   "cpu": "CPU %1",
   "percent": "%1%",
   "totals.memory": "Memory %1 of %2",
   "together": "Together: %1",
-  "open": "Open"
+  "open": "Open",
+  "autokill": "Autokill",
+  "autokill.on": "An app is quit a few seconds after its last window is closed, unless you let it stay.",
+  "autokill.off": "Apps keep running after their window is closed until you quit them."
 }

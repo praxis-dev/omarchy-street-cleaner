@@ -10,7 +10,7 @@ new Function("module", source)(model)
 const Model = model.exports
 
 test("a broken report is empty and marked as failed", () => {
-  assert.deepStrictEqual(Model.parseReport("not json"), { problem: "", leftovers: [], known: [], system: {}, failed: true })
+  assert.deepStrictEqual(Model.parseReport("not json"), { problem: "", leftovers: [], known: [], system: {}, windowed: [], failed: true })
   assert.strictEqual(Model.parseReport("[]").failed, true)
 })
 
@@ -67,6 +67,34 @@ test("force quit is offered only after the app had its time", () => {
   assert.strictEqual(Model.quitState(undefined, 9000), "idle")
   assert.strictEqual(Model.quitState(5000, 9000), "closing")
   assert.strictEqual(Model.quitState(1000, 9000), "stubborn")
+})
+
+test("autokill quits an app whose window was closed, after a short wait", () => {
+  const open = { windowed: ["a"], leftovers: [] }
+  const closed = { windowed: [], leftovers: [{ unit: "a" }, { unit: "never" }] }
+  let tracked = Model.trackWindows({}, open, 1000)
+  assert.deepStrictEqual(tracked, { a: { seen: true, since: 0 } })
+
+  tracked = Model.trackWindows(tracked, closed, 2000)
+  assert.deepStrictEqual(tracked.a, { seen: true, since: 2000 })
+  // An app that never had a window while we watched is not autokill's business.
+  assert.deepStrictEqual(tracked.never, { seen: false, since: 2000 })
+  assert.deepStrictEqual(Model.autokillTargets(tracked, closed.leftovers, {}, 3000), [])
+  assert.strictEqual(Model.autokillWaiting(tracked, closed.leftovers, {}), true)
+
+  tracked = Model.trackWindows(tracked, closed, 6500)
+  assert.deepStrictEqual(Model.autokillTargets(tracked, closed.leftovers, {}, 6500).map(app => app.unit), ["a"])
+  // Not twice, and not an app that is allowed to stay.
+  assert.deepStrictEqual(Model.autokillTargets(tracked, closed.leftovers, { a: 6500 }, 7000), [])
+  assert.deepStrictEqual(Model.autokillTargets(tracked, [{ unit: "a", allowed: true }], {}, 7000), [])
+  assert.strictEqual(Model.autokillWaiting(tracked, [{ unit: "a", allowed: true }], {}), false)
+})
+
+test("a window that comes back resets autokill's wait", () => {
+  let tracked = Model.trackWindows({ a: { seen: true, since: 2000 } }, { windowed: ["a"], leftovers: [] }, 3000)
+  assert.deepStrictEqual(tracked.a, { seen: true, since: 0 })
+  // And an app that is gone is forgotten.
+  assert.deepStrictEqual(Model.trackWindows(tracked, { windowed: [], leftovers: [] }, 4000), {})
 })
 
 test("apps that are gone are forgotten", () => {

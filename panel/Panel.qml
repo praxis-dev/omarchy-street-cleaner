@@ -37,6 +37,12 @@ Panel {
   // "Run in the background" from the Street Cleaner window. Off, the bar
   // icon is gone and nothing runs.
   property bool background: true
+  // "Autokill": quit an app by itself once its last window has been closed.
+  property bool autokill: false
+  // Which running apps have had a window while this panel watched, and
+  // since when each has been without one.
+  property var tracked: ({})
+  readonly property bool autokillWaiting: autokill && Model.autokillWaiting(tracked, leftovers, asked)
   // When each app was asked to quit, by unit, to offer force quit later.
   property var asked: ({})
   property double now: Date.now()
@@ -95,6 +101,11 @@ Panel {
     system = report.system || ({})
     asked = Model.pruneAsked(asked, report.leftovers)
     now = Date.now()
+    tracked = Model.trackWindows(tracked, report, now)
+    if (autokill) {
+      var targets = Model.autokillTargets(tracked, leftovers, asked, now)
+      for (var i = 0; i < targets.length; i++) quit(targets[i])
+    }
     var fresh = Model.cpuSamples(report, now), share = {}
     var cores = system.cores || 1
     for (var key in fresh) share[key] = Model.cpuShare(samples[key], fresh[key].cpuSeconds, now, cores)
@@ -146,6 +157,12 @@ Panel {
     run(["open", app.desktop])
   }
 
+  // Shown at once; the settings file, which the program writes, confirms it.
+  function toggleAutokill() {
+    autokill = !autokill
+    run(["autokill", autokill ? "on" : "off"])
+  }
+
   function toggleAllowed(app) {
     run([app.allowed ? "disallow" : "allow", app.key])
   }
@@ -193,12 +210,17 @@ Panel {
     watchChanges: true
     printErrors: false
     onLoaded: {
-      var on = true
-      try { on = JSON.parse(text()).background !== false } catch (e) {}
+      var on = true, kill = false
+      try {
+        var saved = JSON.parse(text())
+        on = saved.background !== false
+        kill = saved.autokill === true
+      } catch (e) {}
       root.background = on
+      root.autokill = kill
     }
     onFileChanged: reload()
-    onLoadFailed: root.background = true
+    onLoadFailed: { root.background = true; root.autokill = false }
   }
 
   // A window that opens or closes is the moment something can change: look
@@ -234,7 +256,7 @@ Panel {
   // Often while the panel is open or an app is quitting; otherwise only as
   // a safety net behind the window events.
   Timer {
-    interval: root.opened || Object.keys(root.asked).length > 0 ? 2000 : root.refreshIntervalSec * 1000
+    interval: root.opened || root.autokillWaiting || Object.keys(root.asked).length > 0 ? 2000 : root.refreshIntervalSec * 1000
     running: root.background
     repeat: true
     triggeredOnStart: true
@@ -275,6 +297,7 @@ Panel {
     function sweep(): string { root.sweep(); return "ok" }
     function status(): string {
       if (!root.background) return "off"
+      if (root.problem === "" && !root.missing && root.autokill) return root.leftovers.length + " without a window, " + root.sweepable + " to quit, autokill on"
       if (root.missing) return "missing"
       if (root.problem !== "") return "problem"
       return root.leftovers.length + " without a window, " + root.sweepable + " to quit"
@@ -318,6 +341,7 @@ Panel {
         else if (t === "n" || t === "N") root.showAbsent = !root.showAbsent
         else if ((t === "l" || t === "L") && root.cursorApp) root.toggleAllowed(root.cursorApp)
         else if ((t === "o" || t === "O") && root.cursorApp) root.openApp(root.cursorApp)
+        else if (t === "k" || t === "K") root.toggleAutokill()
       }
 
       Flickable {
@@ -388,6 +412,68 @@ Panel {
             font.family: root.fontFamily
             font.pixelSize: Style.font.bodySmall
             elide: Text.ElideRight
+          }
+
+          // Autokill: a tick box, its name, and what it does in one line.
+          Item {
+            visible: !root.missing
+            width: parent.width
+            implicitHeight: autokillRow.implicitHeight + Style.space(6)
+
+            Rectangle {
+              anchors.fill: parent
+              visible: autokillHover.containsMouse
+              color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.08)
+            }
+
+            MouseArea {
+              id: autokillHover
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: root.toggleAutokill()
+            }
+
+            RowLayout {
+              id: autokillRow
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              spacing: Style.space(8)
+
+              Text {
+                textFormat: Text.PlainText
+                text: root.autokill ? Model.GLYPHS.checked : Model.GLYPHS.unchecked
+                color: root.foreground
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.icon
+                Layout.alignment: Qt.AlignTop
+              }
+
+              ColumnLayout {
+                Layout.fillWidth: true
+                spacing: Style.space(1)
+
+                Text {
+                  textFormat: Text.PlainText
+                  Layout.fillWidth: true
+                  text: strings.t("autokill")
+                  color: root.foreground
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.body
+                }
+
+                Text {
+                  textFormat: Text.PlainText
+                  Layout.fillWidth: true
+                  text: root.autokill ? strings.t("autokill.on") : strings.t("autokill.off")
+                  color: root.dim
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.caption
+                  wrapMode: Text.WordWrap
+                }
+              }
+            }
           }
 
           Text {

@@ -76,6 +76,7 @@ of Street Cleaner runs once the window is closed.
 | `O` | Open the picked app's window again |
 | `A` | Quit all, except those allowed to stay |
 | `L` | Let the picked app stay, or stop allowing it |
+| `K` | Autokill, on or off |
 | `N` | Show known apps that are not installed |
 | `R` | Look again now |
 
@@ -98,6 +99,7 @@ Needs Hyprland and Qt 6 (`qt6-base`, `qt6-declarative`, `qt6-svg`,
 | `N` | Show known apps that are not installed |
 | `R` | Look again now |
 | `B` | Run in the background, on or off |
+| `K` | Autokill, on or off |
 | `?` | Show the shortcuts |
 | `Q` | Close Street Cleaner |
 
@@ -113,7 +115,24 @@ street-cleaner open <name>   # open an app's window again; the name is the
 street-cleaner sweep         # quit all, except those allowed to stay
 street-cleaner allow <key>   # let an app stay; `disallow` takes it back
 street-cleaner background on # keep the bar icon; `off` removes it
+street-cleaner autokill on   # quit apps when their last window closes
 ```
+
+## Autokill
+
+**Autokill**, a checkbox in the panel and in the window (key `K`), quits an
+app by itself a few seconds after its last window is closed. It is off
+until you turn it on, and it is careful about what it touches:
+
+- only an app whose window was closed while the panel was watching, never
+  one that was already running without a window;
+- only after the app has been without a window for four seconds, so an app
+  that swaps one window for another is not caught in between;
+- never an app you marked **Let it stay**: mark your messenger, and autokill
+  leaves it in the tray.
+
+It asks the app to quit, as the Quit button does; it does not force. The bar
+panel does the work, so autokill needs **Run in the background**.
 
 ## What it costs
 

@@ -214,8 +214,11 @@ void Backend::refresh() {
     m_systemCpu = {machine.cpuBusySeconds, at};
 
     QSet<QString> present;
+    QStringList windowed;
     for (const auto &group : groups) {
         present.insert(group.unit);
+        if (group.window && !group.key.isEmpty())
+            windowed.append(group.unit);
         if (group.window || group.key.isEmpty() || group.seconds < graceSeconds)
             continue;
         const qint64 waited = m_asked.contains(group.unit) ? m_asked.value(group.unit).secsTo(now) : -1;
@@ -284,6 +287,7 @@ void Backend::refresh() {
     });
 
     m_groups = groups;
+    m_windowed = windowed;
     if (leftovers == m_leftovers && known == m_known && problem == m_problem && system == m_system)
         return;
     m_system = system;
@@ -383,13 +387,25 @@ void Backend::setBackground(bool background) {
     if (background == m_background)
         return;
     m_background = background;
+    saveSettings();
+    emit backgroundChanged();
+}
+
+void Backend::setAutokill(bool autokill) {
+    if (autokill == m_autokill)
+        return;
+    m_autokill = autokill;
+    saveSettings();
+    emit backgroundChanged();
+}
+
+void Backend::saveSettings() const {
     QDir().mkpath(m_options.configDirectory);
     QSaveFile file(m_options.configDirectory + "/settings.json");
     if (file.open(QIODevice::WriteOnly)) {
-        file.write(QJsonDocument(QJsonObject{{"background", background}}).toJson());
+        file.write(QJsonDocument(QJsonObject{{"background", m_background}, {"autokill", m_autokill}}).toJson());
         file.commit();
     }
-    emit backgroundChanged();
 }
 
 void Backend::setWatching(bool watching) {
@@ -405,8 +421,12 @@ void Backend::setWatching(bool watching) {
 // On unless the file says otherwise, so a first install shows the bar icon.
 void Backend::loadSettings() {
     QFile file(m_options.configDirectory + "/settings.json");
-    if (file.open(QIODevice::ReadOnly))
-        m_background = QJsonDocument::fromJson(file.readAll()).object().value("background").toBool(true);
+    if (!file.open(QIODevice::ReadOnly))
+        return;
+    const QJsonObject settings = QJsonDocument::fromJson(file.readAll()).object();
+    m_background = settings.value("background").toBool(true);
+    // Off unless asked for: quitting apps unasked must be a choice.
+    m_autokill = settings.value("autokill").toBool(false);
 }
 
 void Backend::loadAllowed() {

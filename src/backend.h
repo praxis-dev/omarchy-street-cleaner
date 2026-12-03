@@ -37,6 +37,7 @@ class Backend : public QObject {
     Q_PROPERTY(int sweepable READ sweepable NOTIFY changed)
     Q_PROPERTY(QVariantMap system READ system NOTIFY changed)
     Q_PROPERTY(bool background READ background WRITE setBackground NOTIFY backgroundChanged)
+    Q_PROPERTY(bool autokill READ autokill WRITE setAutokill NOTIFY backgroundChanged)
     Q_PROPERTY(bool watching READ watching WRITE setWatching NOTIFY watchingChanged)
 
 public:
@@ -54,6 +55,15 @@ public:
     // closed. The bar panel reads the same file and hides when this is off.
     bool background() const { return m_background; }
     void setBackground(bool background);
+
+    // Whether the bar panel quits an app by itself once its last window has
+    // been closed. The panel does the work, so it needs `background` on.
+    bool autokill() const { return m_autokill; }
+    void setAutokill(bool autokill);
+    // The units of the apps that have a window right now. The panel
+    // remembers them, to tell an app whose window was closed from one that
+    // never had a window.
+    QStringList windowed() const { return m_windowed; }
 
     // Looks every two seconds while someone is watching the window, and
     // seldom while it sits behind other windows.
@@ -110,5 +120,8 @@ private:
     QVariantMap m_system;
     QPair<double, qint64> m_systemCpu{-1, 0};
     bool m_background = true;
+    bool m_autokill = false;
+    QStringList m_windowed;
+    void saveSettings() const;
     bool m_watching = true;
 };

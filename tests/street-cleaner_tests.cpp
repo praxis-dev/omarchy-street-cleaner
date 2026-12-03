@@ -121,6 +121,9 @@ private slots:
 
         Backend backend(machine.options());
         QCOMPARE(backend.leftovers().size(), 0);
+        // And it is reported as an app with a window, by its unit.
+        QCOMPARE(backend.windowed().size(), 1);
+        QVERIFY(backend.windowed().first().endsWith("app-discord-100.scope"));
     }
 
     void appSplitOverTwoUnitsIsOneApp()
@@ -337,10 +340,16 @@ private slots:
         {
             Backend backend(machine.options());
             QCOMPARE(backend.background(), true);
+            QCOMPARE(backend.autokill(), false);
             backend.setBackground(false);
+            backend.setAutokill(true);
         }
         Backend backend(machine.options());
         QCOMPARE(backend.background(), false);
+        QCOMPARE(backend.autokill(), true);
+        // One setting does not wipe the other.
+        backend.setBackground(true);
+        QCOMPARE(Backend(machine.options()).autokill(), true);
         QVERIFY(machine.dir.filePath("config/settings.json").size() > 0);
     }
 
