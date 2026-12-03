@@ -132,6 +132,22 @@ void Backend::refresh() {
     }
 
     const QDateTime now = QDateTime::currentDateTimeUtc();
+    const long ticksPerSecond = sysconf(_SC_CLK_TCK);
+
+    // Share of one processor core since the last look, in percent; -1 on the
+    // first look, when there is nothing to compare with.
+    QHash<QString, QPair<double, qint64>> cpuNow;
+    QHash<QString, int> cpuShare;
+    for (const auto &group : groups) {
+        const double seconds = double(group.cpuTicks) / ticksPerSecond;
+        const qint64 at = now.toMSecsSinceEpoch();
+        cpuNow.insert(group.unit, {seconds, at});
+        const auto before = m_cpu.constFind(group.unit);
+        if (before != m_cpu.constEnd() && at > before->second)
+            cpuShare.insert(group.unit, qRound(qMax(0.0, seconds - before->first) * 100000.0 / (at - before->second)));
+    }
+    m_cpu = cpuNow;
+
     QSet<QString> present;
     for (const auto &group : groups) {
         present.insert(group.unit);
@@ -146,6 +162,8 @@ void Backend::refresh() {
         // Rounded so that a list nobody touched does not redraw every poll.
         row["megabytes"] = int(group.memoryKb / 1024 / 10 * 10);
         row["minutes"] = int(group.seconds / 60);
+        row["cpu"] = cpuShare.value(group.unit, -1);
+        row["cpuSeconds"] = double(group.cpuTicks) / ticksPerSecond;
         row["tray"] = group.tray;
         row["allowed"] = m_allowed.contains(group.key);
         row["closing"] = waited >= 0 && waited < patienceSeconds;
@@ -164,9 +182,16 @@ void Backend::refresh() {
     for (const auto &entry : m_catalog) {
         const DesktopEntry *installed = index.find(entry.match);
         QString state = installed ? "stopped" : "absent";
+        qint64 memoryKb = 0;
+        double cpuSeconds = 0;
+        int cpu = -1;
         for (const auto &group : groups) {
             if (group.catalogId != entry.id)
                 continue;
+            memoryKb += group.memoryKb;
+            cpuSeconds += double(group.cpuTicks) / ticksPerSecond;
+            if (cpuShare.contains(group.unit))
+                cpu = qMax(cpu, 0) + cpuShare.value(group.unit);
             if (!group.window && group.seconds >= graceSeconds)
                 state = "background";
             else if (state != "background")
@@ -177,6 +202,10 @@ void Backend::refresh() {
         row["icon"] = installed ? m_options.resolveIcon(installed->icon) : QString();
         row["habit"] = entry.habit;
         row["state"] = state;
+        row["id"] = entry.id;
+        row["megabytes"] = int(memoryKb / 1024 / 10 * 10);
+        row["cpu"] = cpu;
+        row["cpuSeconds"] = cpuSeconds;
         known.append(row);
     }
     std::stable_sort(known.begin(), known.end(), [](const QVariant &a, const QVariant &b) {
@@ -202,6 +231,11 @@ void Backend::signalUnit(const QString &unit, int signal) {
         if (group.unit != unit)
             continue;
         for (const auto &process : group.processes) {
+            // Asking to quit goes to the app itself, which then closes its
+            // own helpers. Chromium and Electron apps (Discord) crash when
+            // their helpers are taken away under them. Force quit kills all.
+            if (signal == SIGTERM && !group.roots.contains(process.pid))
+                continue;
             // A process id can be handed to a new process between the scan
             // and the click; the start time tells the two apart.
             if (Scanner::startTicks(m_options.procRoot, process.pid) == process.startTicks)

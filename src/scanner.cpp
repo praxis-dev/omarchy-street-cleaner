@@ -123,6 +123,8 @@ QList<ProcessInfo> Scanner::readProcesses(const QString &procRoot, uint userId) 
         process.pid = pid;
         process.parent = fields.at(1).toLongLong();
         process.startTicks = fields.at(19).toULongLong();
+        // Time spent on the processor so far, in user code and in the kernel.
+        process.cpuTicks = fields.at(11).toULongLong() + fields.at(12).toULongLong();
         process.comm = QString::fromUtf8(stat.mid(stat.indexOf('(') + 1, stat.lastIndexOf(')') - stat.indexOf('(') - 1));
         process.exe = QFile::symLinkTarget(directory + "/exe").remove(" (deleted)");
         for (const auto &argument : readFile(directory + "/cmdline").split('\0'))
@@ -260,6 +262,9 @@ QList<AppGroup> Scanner::group(const QList<ProcessInfo> &processes, const QSet<q
         quint64 oldest = 0;
         for (const auto &process : group.processes) {
             group.memoryKb += process.memoryKb;
+            group.cpuTicks += process.cpuTicks;
+            if (!pids.contains(process.parent))
+                group.roots.append(process.pid);
             group.window = group.window || windowPids.contains(process.pid);
             group.tray = group.tray || trayPids.contains(process.pid);
             if (oldest == 0 || process.startTicks < oldest)

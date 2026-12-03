@@ -26,6 +26,7 @@ ApplicationWindow {
     readonly property var current: leftovers.length > 0 ? leftovers[Math.min(selected, leftovers.length - 1)] : null
     readonly property var installed: backend.known.filter(app => app.state !== "absent")
     readonly property var absent: backend.known.filter(app => app.state === "absent")
+    readonly property var knownRows: showAbsent ? installed.concat(absent) : installed
 
     onLeftoversChanged: selected = Math.max(0, Math.min(selected, leftovers.length - 1))
 
@@ -33,6 +34,13 @@ ApplicationWindow {
         if (megabytes >= 1024)
             return qsTr("%1 GB").arg((megabytes / 1024).toLocaleString(Qt.locale(), 'f', 1))
         return qsTr("%1 MB").arg(megabytes.toLocaleString(Qt.locale(), 'f', 0))
+    }
+
+    // Memory held, and the share of one processor core in use right now.
+    function usage(app) {
+        if (app.cpu === undefined || app.cpu < 0)
+            return memory(app.megabytes)
+        return qsTr("%1 · %2% CPU").arg(memory(app.megabytes)).arg(app.cpu.toLocaleString(Qt.locale(), 'f', 0))
     }
 
     function age(minutes) {
@@ -49,7 +57,7 @@ ApplicationWindow {
         // Read so that the line follows a language switch.
         translator.language
         const where = app.tray ? qsTr("No window, icon in the tray") : qsTr("No window, no tray icon")
-        const line = qsTr("%1 · %2 · running for %3").arg(where).arg(memory(app.megabytes)).arg(age(app.minutes))
+        const line = qsTr("%1 · %2 · running for %3").arg(where).arg(usage(app)).arg(age(app.minutes))
         return app.allowed ? qsTr("Allowed to stay · %1").arg(line) : line
     }
 
@@ -185,19 +193,21 @@ ApplicationWindow {
                         text: qsTr("The street is clean: every running app has a window.")
                     }
 
+                    // Rows follow the count, not the report itself, so a row
+                    // under the pointer is not rebuilt at every look.
                     Repeater {
-                        model: win.leftovers
+                        model: win.leftovers.length
 
                         AppRow {
-                            required property var modelData
                             required property int index
+                            readonly property var modelData: win.leftovers[index] || ({})
 
                             Layout.fillWidth: true
-                            name: modelData.name
-                            icon: modelData.icon
+                            name: modelData.name || ""
+                            icon: modelData.icon || ""
                             detail: win.leftoverDetail(modelData)
                             selected: index === win.selected
-                            dimmed: modelData.allowed
+                            dimmed: modelData.allowed === true
 
                             TapHandler { onTapped: win.selected = index }
 
@@ -230,22 +240,37 @@ ApplicationWindow {
                     }
 
                     Repeater {
-                        model: win.showAbsent ? win.installed.concat(win.absent) : win.installed
+                        model: win.knownRows.length
 
                         AppRow {
-                            required property var modelData
+                            required property int index
+                            readonly property var modelData: win.knownRows[index] || ({})
+                            readonly property bool running: modelData.state === "background" || modelData.state === "open"
 
                             Layout.fillWidth: true
-                            name: modelData.name
-                            icon: modelData.icon
+                            name: modelData.name || ""
+                            icon: modelData.icon || ""
                             detail: (translator.language, win.habit(modelData.habit))
                             dimmed: modelData.state === "absent"
 
-                            Label {
-                                text: (translator.language, win.stateText(modelData.state))
-                                font.pixelSize: 12
-                                font.bold: modelData.state === "background"
-                                color: modelData.state === "background" ? theme.accent : theme.dim
+                            ColumnLayout {
+                                spacing: 2
+
+                                Label {
+                                    Layout.alignment: Qt.AlignRight
+                                    text: (translator.language, win.stateText(modelData.state))
+                                    font.pixelSize: 12
+                                    font.bold: modelData.state === "background"
+                                    color: modelData.state === "background" ? theme.accent : theme.dim
+                                }
+
+                                Label {
+                                    Layout.alignment: Qt.AlignRight
+                                    visible: running
+                                    text: running ? (translator.language, win.usage(modelData)) : ""
+                                    font.pixelSize: 12
+                                    color: theme.dim
+                                }
                             }
                         }
                     }

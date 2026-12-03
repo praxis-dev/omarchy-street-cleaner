@@ -39,5 +39,6 @@
   "Show known apps that are not installed": "Показать известные неустановленные приложения",
   "Look again now": "Проверить ещё раз сейчас",
   "Show or hide this list": "Показать или скрыть этот список",
-  "Close Street Cleaner": "Закрыть Street Cleaner"
+  "Close Street Cleaner": "Закрыть Street Cleaner",
+  "%1 · %2% CPU": "%1 · %2% ЦП"
 }

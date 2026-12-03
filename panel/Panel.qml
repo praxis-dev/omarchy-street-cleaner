@@ -31,6 +31,10 @@ Panel {
   // When each app was asked to quit, by unit, to offer force quit later.
   property var asked: ({})
   property double now: Date.now()
+  // Processor time of each app at the look before the last and its share
+  // since then, by unit (leftovers) or "known:<id>".
+  property var samples: ({})
+  property var shares: ({})
   property bool showAbsent: false
 
   readonly property int sweepable: Model.sweepable(leftovers)
@@ -78,6 +82,10 @@ Panel {
     known = report.known
     asked = Model.pruneAsked(asked, report.leftovers)
     now = Date.now()
+    var fresh = Model.cpuSamples(report, now), share = {}
+    for (var key in fresh) share[key] = Model.cpuShare(samples[key], fresh[key].cpuSeconds, now)
+    samples = fresh
+    shares = share
   }
 
   // Commands run one at a time, in the order they were asked for.
@@ -93,6 +101,8 @@ Panel {
     actionProcess.command = program.concat(args)
     actionProcess.running = true
   }
+
+  function shareOf(key) { return shares[key] === undefined ? -1 : shares[key] }
 
   function quitState(app) { return Model.quitState(asked[app.unit], now) }
 
@@ -332,13 +342,14 @@ Panel {
               font.pixelSize: Style.font.body
             }
 
+            // Rows follow the count, not the report itself, so the row under
+            // the pointer is not rebuilt at every look.
             Repeater {
-              model: root.leftovers
+              model: root.leftovers.length
               LeftoverRow {
-                required property var modelData
                 required property int index
                 width: column.width
-                app: modelData
+                app: root.leftovers[index] || ({})
                 targetIndex: index
               }
             }
@@ -371,22 +382,40 @@ Panel {
             }
 
             Repeater {
-              model: root.knownRows
+              model: root.knownRows.length
               AppLine {
-                required property var modelData
+                id: knownLine
+                required property int index
+                readonly property var modelData: root.knownRows[index] || ({})
+                readonly property bool running: modelData.state === "background" || modelData.state === "open"
                 width: column.width
                 name: modelData.name || ""
                 icon: modelData.icon || ""
-                detail: strings.t("habit." + modelData.habit)
+                detail: modelData.habit ? strings.t("habit." + modelData.habit) : ""
                 opacity: modelData.state === "absent" ? 0.5 : 1.0
 
-                Text {
-                  textFormat: Text.PlainText
-                  text: strings.t("state." + modelData.state)
-                  color: modelData.state === "background" ? root.foreground : root.dim
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.caption
-                  font.bold: modelData.state === "background"
+                ColumnLayout {
+                  spacing: Style.space(1)
+
+                  Text {
+                    textFormat: Text.PlainText
+                    Layout.alignment: Qt.AlignRight
+                    text: knownLine.modelData.state ? strings.t("state." + knownLine.modelData.state) : ""
+                    color: knownLine.modelData.state === "background" ? root.foreground : root.dim
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.caption
+                    font.bold: knownLine.modelData.state === "background"
+                  }
+
+                  Text {
+                    textFormat: Text.PlainText
+                    Layout.alignment: Qt.AlignRight
+                    visible: knownLine.running
+                    text: knownLine.running ? Model.usage(knownLine.modelData.megabytes, root.shareOf("known:" + knownLine.modelData.id), strings.t, Commons.I18n.formatNumber) : ""
+                    color: root.dim
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.caption
+                  }
                 }
               }
             }
@@ -551,7 +580,7 @@ Panel {
       anchors.verticalCenter: parent.verticalCenter
       name: row.app.name || ""
       icon: row.app.icon || ""
-      detail: Model.leftoverDetail(row.app, strings.t, Commons.I18n.formatNumber)
+      detail: Model.leftoverDetail(row.app, root.shareOf(row.app.unit), strings.t, Commons.I18n.formatNumber)
       opacity: row.app.allowed ? 0.6 : 1.0
 
       Button {

@@ -12,6 +12,7 @@ struct ProcessInfo {
     qint64 parent = 0;
     quint64 startTicks = 0;
     qint64 memoryKb = 0;
+    quint64 cpuTicks = 0;
     QString comm;
     QString exe;
     QStringList argv;
@@ -54,7 +55,11 @@ struct AppGroup {
     QString catalogId;
     QString habit;
     QList<ProcessInfo> processes;
+    // The processes started from outside the app: the app itself, as
+    // opposed to the helpers it started.
+    QList<qint64> roots;
     qint64 memoryKb = 0;
+    quint64 cpuTicks = 0;
     qint64 seconds = 0;
     bool window = false;
     bool tray = false;

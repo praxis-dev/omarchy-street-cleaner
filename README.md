@@ -33,9 +33,13 @@ An app is listed when all of this holds:
 - none of its processes owns a window, a panel or an overlay in Hyprland;
 - it has been running for more than 8 seconds.
 
-Quit asks the app to quit (SIGTERM), the way logging out does, so it can save
-its work. If it is still there after 5 seconds, the button turns into
-**Force quit**.
+Each app shows the memory it holds (its own memory, in RAM or in swap) and
+the share of one processor core it is using right now.
+
+Quit asks the app itself to quit (SIGTERM to its main process, the way
+logging out does), so it can save its work and close its own helpers. If
+it is still there after 5 seconds, the button turns into **Force quit**,
+which kills every process of the app.
 
 ## Install
 

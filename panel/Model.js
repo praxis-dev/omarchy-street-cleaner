@@ -63,11 +63,35 @@ function age(minutes, tr, fmt) {
   return fill(t("age.days", "%1 d"), f(Math.floor(minutes / 60 / 24)))
 }
 
+// Share of one processor core between two looks, in whole percent; -1 when
+// there is no earlier look to compare with.
+function cpuShare(before, cpuSeconds, at) {
+  if (!before || !(at > before.at)) return -1
+  return Math.round(Math.max(0, cpuSeconds - before.cpuSeconds) * 100000 / (at - before.at))
+}
+
+// Processor time of every running app in a report, by unit or known-app id.
+function cpuSamples(report, at) {
+  var samples = {}
+  var rows = (report.leftovers || []).map(function(app) { return [app.unit, app] })
+    .concat((report.known || []).map(function(app) { return ["known:" + app.id, app] }))
+  for (var i = 0; i < rows.length; i++)
+    if (rows[i][1].cpuSeconds > 0) samples[rows[i][0]] = { cpuSeconds: rows[i][1].cpuSeconds, at: at }
+  return samples
+}
+
+// Memory held and processor share in use: "420 MB · 3% CPU".
+function usage(megabytes, cpu, tr, fmt) {
+  var t = translator(tr), f = formatter(fmt)
+  var held = memory(megabytes || 0, tr, fmt)
+  return cpu >= 0 ? held + " · " + fill(t("cpu", "%1% CPU"), f(cpu)) : held
+}
+
 // The line under a leftover's name: the tray if it hides there, the memory
 // it holds, and for how long it has run.
-function leftoverDetail(app, tr, fmt) {
+function leftoverDetail(app, cpu, tr, fmt) {
   var t = translator(tr)
-  var parts = [memory(app.megabytes || 0, tr, fmt), age(app.minutes || 0, tr, fmt)]
+  var parts = [usage(app.megabytes, cpu, tr, fmt), age(app.minutes || 0, tr, fmt)]
   if (app.tray) parts.unshift(t("where.tray", "In the tray"))
   if (app.allowed) parts.unshift(t("allowed", "Allowed to stay"))
   return parts.join(" · ")
@@ -98,5 +122,5 @@ function absent(known) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { GLYPHS, PATIENCE_MS, parseReport, sweepable, memory, age, leftoverDetail, quitState, pruneAsked, installed, absent }
+  module.exports = { GLYPHS, PATIENCE_MS, parseReport, sweepable, memory, age, cpuShare, cpuSamples, usage, leftoverDetail, quitState, pruneAsked, installed, absent }
 }

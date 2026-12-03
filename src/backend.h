@@ -64,6 +64,8 @@ private:
     QList<AppGroup> m_groups;
     QSet<QString> m_allowed;
     QHash<QString, QDateTime> m_asked;
+    // Processor time of each app at the last look, to tell its current share.
+    QHash<QString, QPair<double, qint64>> m_cpu;
     QVariantList m_leftovers;
     QVariantList m_known;
     QString m_problem;

@@ -41,13 +41,13 @@ struct Machine {
     }
 
     // startedAt is in seconds of uptime; the fake clock stands at 1000.
-    void process(qint64 pid, qint64 parent, int startedAt, const QString &exe, const QString &unit) {
+    void process(qint64 pid, qint64 parent, int startedAt, const QString &exe, const QString &unit, long cpuTicks = 0) {
         const QString name = "proc/" + QString::number(pid);
         QDir(dir.path()).mkpath(name);
         const QByteArray comm = exe.section('/', -1).toUtf8();
         QByteArray stat = QByteArray::number(pid) + " (" + comm + ") S " + QByteArray::number(parent);
         for (int field = 5; field <= 21; ++field)
-            stat += " 0";
+            stat += field == 14 ? " " + QByteArray::number(qlonglong(cpuTicks)) : QByteArray(" 0");
         stat += " " + QByteArray::number(qint64(startedAt) * sysconf(_SC_CLK_TCK)) + " 0 0\n";
         write(name + "/stat", stat);
         write(name + "/status", "Name:\tx\nRssAnon:\t  100000 kB\nRssFile:\t  5000 kB\nVmSwap:\t  23000 kB\n");
@@ -125,8 +125,10 @@ private slots:
 
         Backend backend(machine.options());
         QCOMPARE(backend.leftovers().size(), 1);
+        // Only the app itself is asked; it closes its own helpers.
         backend.quit(backend.leftovers().first().toMap()["unit"].toString());
-        QCOMPARE(machine.signalsSent.size(), 3);
+        QCOMPARE(machine.signalsSent.size(), 1);
+        QCOMPARE(machine.signalsSent.first().first, 100);
 
         machine.windows({102});
         backend.refresh();
@@ -197,7 +199,7 @@ private slots:
         QCOMPARE(backend.leftovers().first().toMap()["name"].toString(), QString("ChatGPT"));
     }
 
-    void quitAsksEveryProcessAndForceQuitKills()
+    void quitAsksTheAppAndForceQuitKillsEveryProcess()
     {
         Machine machine;
         machine.process(100, 1, 100, "/opt/discord/Discord", "app-discord-100.scope");
@@ -206,13 +208,14 @@ private slots:
         Backend backend(machine.options());
         const QString unit = backend.leftovers().first().toMap()["unit"].toString();
         backend.quit(unit);
-        QCOMPARE(machine.signalsSent.size(), 2);
+        QCOMPARE(machine.signalsSent.size(), 1);
+        QCOMPARE(machine.signalsSent.at(0).first, 100);
         QCOMPARE(machine.signalsSent.at(0).second, SIGTERM);
         QCOMPARE(backend.leftovers().first().toMap()["closing"].toBool(), true);
 
         backend.forceQuit(unit);
-        QCOMPARE(machine.signalsSent.size(), 4);
-        QCOMPARE(machine.signalsSent.at(3).second, SIGKILL);
+        QCOMPARE(machine.signalsSent.size(), 3);
+        QCOMPARE(machine.signalsSent.at(2).second, SIGKILL);
     }
 
     void reusedProcessIdIsNotSignalled()
@@ -247,6 +250,25 @@ private slots:
         backend.sweep();
         QCOMPARE(machine.signalsSent.size(), 1);
         QCOMPARE(machine.signalsSent.first().first, 200);
+    }
+
+    void processorShareIsMeasuredBetweenTwoLooks()
+    {
+        Machine machine;
+        machine.process(100, 1, 100, "/opt/discord/Discord", "app-discord-100.scope");
+
+        Backend backend(machine.options());
+        QCOMPARE(backend.leftovers().first().toMap()["cpu"].toInt(), -1);
+
+        // Half a second of processor time later.
+        QTest::qWait(250);
+        machine.process(100, 1, 100, "/opt/discord/Discord", "app-discord-100.scope", sysconf(_SC_CLK_TCK) / 2);
+        backend.refresh();
+        const auto row = backend.leftovers().first().toMap();
+        QCOMPARE(row["cpuSeconds"].toDouble(), 0.5);
+        QVERIFY2(row["cpu"].toInt() > 100 && row["cpu"].toInt() <= 200, qPrintable(row["cpu"].toString()));
+        QVERIFY(backend.known().first().toMap()["cpu"].toInt() > 100);
+        QCOMPARE(backend.known().first().toMap()["megabytes"].toInt(), 120);
     }
 
     void knownAppsShowTheirState()

@@ -34,5 +34,6 @@
   "state.open": "Open",
   "state.stopped": "Not running",
   "state.absent": "Not installed",
-  "keys": "Enter quit · A quit all · L let it stay · N more apps · R look again"
+  "keys": "Enter quit · A quit all · L let it stay · N more apps · R look again",
+  "cpu": "%1% CPU"
 }

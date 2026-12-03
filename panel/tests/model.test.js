@@ -35,8 +35,19 @@ test("memory and age read in the largest fitting unit", () => {
 })
 
 test("the detail line names the tray, the memory and the age", () => {
-  assert.strictEqual(Model.leftoverDetail({ tray: true, megabytes: 420, minutes: 600 }), "In the tray · 420 MB · 10 h")
-  assert.strictEqual(Model.leftoverDetail({ tray: false, megabytes: 60, minutes: 5, allowed: true }), "Allowed to stay · 60 MB · 5 min")
+  assert.strictEqual(Model.leftoverDetail({ tray: true, megabytes: 420, minutes: 600 }, 3), "In the tray · 420 MB · 3% CPU · 10 h")
+  assert.strictEqual(Model.leftoverDetail({ tray: false, megabytes: 60, minutes: 5, allowed: true }, -1), "Allowed to stay · 60 MB · 5 min")
+})
+
+test("processor share is the time used between two looks", () => {
+  assert.strictEqual(Model.cpuShare(undefined, 5, 2000), -1)
+  assert.strictEqual(Model.cpuShare({ cpuSeconds: 5, at: 0 }, 5.5, 2000), 25)
+  // A helper that exited takes its time with it; never a negative share.
+  assert.strictEqual(Model.cpuShare({ cpuSeconds: 5, at: 0 }, 4, 2000), 0)
+  const samples = Model.cpuSamples({ leftovers: [{ unit: "u", cpuSeconds: 2 }], known: [{ id: "discord", cpuSeconds: 2 }, { id: "zoom", cpuSeconds: 0 }] }, 10)
+  assert.deepStrictEqual(samples, { u: { cpuSeconds: 2, at: 10 }, "known:discord": { cpuSeconds: 2, at: 10 } })
+  assert.strictEqual(Model.usage(1150, 12), "1.1 GB · 12% CPU")
+  assert.strictEqual(Model.usage(1150, -1), "1.1 GB")
 })
 
 test("force quit is offered only after the app had its time", () => {
