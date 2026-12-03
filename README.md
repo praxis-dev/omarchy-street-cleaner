@@ -13,6 +13,13 @@ small app for [Omarchy](https://omarchy.org) that shows two lists:
   sync clients, browsers), which of them are installed here, and what each
   is doing now.
 
+It comes in two forms that show the same thing: a **panel in the bar**, a
+broom with the number of apps to quit, and a **window** you open from the
+app launcher. Both take their colors and font from the current Omarchy
+theme.
+
+![The Street Cleaner panel in the bar](panel/preview.png)
+
 An app you want in the background, a messenger for example, can be marked
 **Let it stay**: it stays in the list, dimmed, and "Quit all" skips it.
 
@@ -36,17 +43,38 @@ its work. If it is still there after 5 seconds, the button turns into
 git clone https://github.com/praxis-dev/omarchy-street-cleaner
 cd omarchy-street-cleaner
 bin/install            # builds an Arch package and installs it (asks for sudo)
-bin/install --user     # or: copies it into ~/.local, no sudo
+bin/install --panel    # after the package: links the bar panel
+bin/install --user     # or instead of both: copies it into ~/.local and
+                       # links the bar panel, no sudo
 ```
 
-Then start **Street Cleaner** from the app launcher (`Super + Space`).
-Remove it with `sudo pacman -R street-cleaner`, or `bin/install --remove`
-for the copy in `~/.local`.
+Then add **Street Cleaner** to the bar in the bar settings, and start the
+window from the app launcher (`Super + Space`). Remove it with
+`sudo pacman -R street-cleaner` and `bin/install --remove` (which removes
+the copy in `~/.local` and the panel link).
+
+## The bar panel
+
+The broom is dim while every running app has a window, and shows a number
+when some do not. Click it for the panel; middle-click quits all.
+
+| Key | Action |
+|-----|--------|
+| `↑` `↓` | Pick an app |
+| `Enter` | Quit the picked app (force quit once it has ignored a quit) |
+| `A` | Quit all, except those allowed to stay |
+| `L` | Let the picked app stay, or stop allowing it |
+| `N` | Show known apps that are not installed |
+| `R` | Look again now |
+
+The panel is the folder `panel/`, an Omarchy plugin
+(`praxis-dev.street-cleaner`) that runs the `street-cleaner` program for
+its data, so the program must be installed too.
 
 Needs Hyprland and Qt 6 (`qt6-base`, `qt6-declarative`, `qt6-svg`,
 `qt6-wayland`), all part of Omarchy.
 
-## Keys
+## Keys in the window
 
 | Key | Action |
 |-----|--------|
@@ -63,7 +91,11 @@ Needs Hyprland and Qt 6 (`qt6-base`, `qt6-declarative`, `qt6-svg`,
 
 ```sh
 street-cleaner list          # one line per app running without a window
-street-cleaner list --json   # the same as JSON
+street-cleaner list --json   # leftovers and known apps as JSON
+street-cleaner quit <unit>   # ask one app to quit; the unit is in the JSON
+street-cleaner force <unit>  # kill it
+street-cleaner sweep         # quit all, except those allowed to stay
+street-cleaner allow <key>   # let an app stay; `disallow` takes it back
 ```
 
 ## Add a known app
@@ -76,8 +108,11 @@ launcher names it goes by (`match`, lowercase), and its habit: `tray`,
 
 ```sh
 bin/build   # builds build/street-cleaner
-bin/test    # runs the tests
+bin/test    # runs the program's tests
+node --test panel/tests/ && omarchy plugin validate panel   # the panel's
 ```
+
+Panel changes show after `omarchy restart shell`.
 
 The app follows the Omarchy theme and language; English and Russian are
 included. The apps you let stay are saved in

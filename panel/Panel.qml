@@ -1,0 +1,578 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Quickshell
+import Quickshell.Io
+import qs.Commons
+import qs.Commons as Commons
+import qs.Ui
+import "Model.js" as Model
+
+// Street Cleaner in the bar: a broom with the number of apps that kept
+// running after their window was closed, and a panel to quit them. The
+// street-cleaner program does the looking and the quitting; this file only
+// shows its report.
+Panel {
+  id: root
+  moduleName: "praxis-dev.street-cleaner"
+  ipcTarget: "praxis-dev.street-cleaner"
+  manageIpc: false
+
+  readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
+  readonly property color urgent: bar ? bar.urgent : Commons.Color.urgent
+  readonly property color dim: Qt.darker(foreground, 1.55)
+  readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
+
+  // The program's last report.
+  property var leftovers: []
+  property var known: []
+  property string problem: ""
+  property bool missing: false
+  // When each app was asked to quit, by unit, to offer force quit later.
+  property var asked: ({})
+  property double now: Date.now()
+  property bool showAbsent: false
+
+  readonly property int sweepable: Model.sweepable(leftovers)
+  readonly property var installed: Model.installed(known)
+  readonly property var absent: Model.absent(known)
+  readonly property var knownRows: showAbsent ? installed.concat(absent) : installed
+
+  // Keyboard cursor over the leftovers, then the row that shows the rest of
+  // the known apps.
+  property bool cursorActive: false
+  property int cursorIndex: 0
+  readonly property int targetCount: leftovers.length + (absent.length > 0 ? 1 : 0)
+  readonly property var cursorApp: cursorActive && cursorIndex < leftovers.length ? leftovers[cursorIndex] : null
+
+  readonly property Item panelFlick: panel.loadedContent ? panel.loadedContent.panelFlick : null
+
+  readonly property int refreshIntervalSec: {
+    var n = parseInt(String(settings && settings.refreshIntervalSec !== undefined ? settings.refreshIntervalSec : 15), 10)
+    return Math.max(5, Math.min(3600, isFinite(n) ? n : 15))
+  }
+
+  // The program may live in ~/.local/bin, which a service's PATH can lack.
+  readonly property var program: ["sh", "-c", "PATH=\"$HOME/.local/bin:$PATH\"; exec street-cleaner \"$@\"", "street-cleaner"]
+
+  readonly property string metaText: missing ? strings.t("meta.missing")
+    : problem !== "" ? strings.t("meta.problem")
+    : leftovers.length === 0 ? strings.t("meta.clean")
+    : strings.t("meta.count").replace("%1", Commons.I18n.formatNumber(leftovers.length))
+
+  Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+
+  function refresh() {
+    if (!listProcess.running) {
+      listProcess.command = program.concat(["list", "--json"])
+      listProcess.running = true
+    }
+  }
+
+  function applyReport(raw) {
+    var report = Model.parseReport(raw)
+    if (report.failed) return
+    missing = false
+    problem = report.problem
+    leftovers = report.leftovers
+    known = report.known
+    asked = Model.pruneAsked(asked, report.leftovers)
+    now = Date.now()
+  }
+
+  // Commands run one at a time, in the order they were asked for.
+  property var _queue: []
+  function run(args) {
+    _queue = _queue.concat([args])
+    _next()
+  }
+  function _next() {
+    if (actionProcess.running || _queue.length === 0) return
+    var args = _queue[0]
+    _queue = _queue.slice(1)
+    actionProcess.command = program.concat(args)
+    actionProcess.running = true
+  }
+
+  function quitState(app) { return Model.quitState(asked[app.unit], now) }
+
+  // Asks the app to quit; once it has had its time and is still there, the
+  // same action force quits it.
+  function quit(app) {
+    var state = quitState(app)
+    if (state === "closing") return
+    var next = {}
+    for (var unit in asked) next[unit] = asked[unit]
+    if (state === "idle") next[app.unit] = Date.now()
+    asked = next
+    now = Date.now()
+    run([state === "stubborn" ? "force" : "quit", app.unit])
+  }
+
+  function sweep() {
+    for (var i = 0; i < leftovers.length; i++)
+      if (!leftovers[i].allowed && quitState(leftovers[i]) !== "closing") quit(leftovers[i])
+  }
+
+  function toggleAllowed(app) {
+    run([app.allowed ? "disallow" : "allow", app.key])
+  }
+
+  function iconSource(name) {
+    if (!name) return ""
+    return name.charAt(0) === "/" ? "file://" + name : Quickshell.iconPath(name, true)
+  }
+
+  function hasCursorAt(index) { return cursorActive && cursorIndex === index }
+
+  function setCursor(index) {
+    if (targetCount === 0) return
+    cursorActive = true
+    cursorIndex = Math.max(0, Math.min(targetCount - 1, index))
+  }
+
+  function moveCursor(dy) {
+    if (!cursorActive) { setCursor(cursorIndex); return }
+    if (dy !== 0) setCursor(cursorIndex + dy)
+  }
+
+  function activateCursor() {
+    if (cursorApp) quit(cursorApp)
+    else if (cursorActive && absent.length > 0) showAbsent = !showAbsent
+  }
+
+  implicitWidth: button.implicitWidth
+  implicitHeight: button.implicitHeight
+
+  onTargetCountChanged: {
+    if (cursorIndex >= targetCount) cursorIndex = Math.max(0, targetCount - 1)
+    if (targetCount === 0) cursorActive = false
+  }
+  onOpenedChanged: if (opened) {
+    cursorActive = false
+    cursorIndex = 0
+    if (panelFlick) panelFlick.contentY = 0
+    refresh()
+    Qt.callLater(function() { if (panel.loadedContent) panel.loadedContent.forceActiveFocus() })
+  }
+
+  // Often while the panel is open or an app is quitting, seldom otherwise.
+  Timer {
+    interval: root.opened || Object.keys(root.asked).length > 0 ? 1500 : root.refreshIntervalSec * 1000
+    running: true
+    repeat: true
+    triggeredOnStart: true
+    onTriggered: root.refresh()
+  }
+
+  Process {
+    id: listProcess
+    stdout: StdioCollector { id: listOut; waitForEnd: true }
+    onExited: function(exitCode) {
+      // The shell answers 127 when it cannot find the program.
+      if (exitCode === 127) {
+        root.missing = true
+        root.leftovers = []
+        root.known = []
+      } else {
+        root.applyReport(listOut.text)
+      }
+    }
+  }
+
+  Process {
+    id: actionProcess
+    stdout: StdioCollector { waitForEnd: true }
+    stderr: StdioCollector { waitForEnd: true }
+    onExited: function(exitCode) {
+      root._next()
+      if (root._queue.length === 0 && !running) root.refresh()
+    }
+  }
+
+  ShellIpc {
+    target: root.ipcTarget
+    function open(): void { root.open() }
+    function close(): void { root.close() }
+    function toggle(): void { root.toggle() }
+    function refresh(): string { root.refresh(); return "ok" }
+    function sweep(): string { root.sweep(); return "ok" }
+    function status(): string {
+      if (root.missing) return "missing"
+      if (root.problem !== "") return "problem"
+      return root.leftovers.length + " without a window, " + root.sweepable + " to quit"
+    }
+  }
+
+  BarIconButton {
+    id: button
+    anchors.fill: parent
+    bar: root.bar
+    text: Model.GLYPHS.broom
+    labelText: root.sweepable > 0 ? Commons.I18n.formatNumber(root.sweepable) : ""
+    active: root.missing || root.problem !== ""
+    dimmed: root.sweepable === 0 && !active
+    onPressed: function(buttonCode) {
+      if (buttonCode === Qt.MiddleButton) root.sweep()
+      else root.toggle()
+    }
+  }
+
+  KeyboardPanel {
+    id: panel
+    anchorItem: button
+    owner: root
+    bar: root.bar
+    open: root.opened
+    focusTarget: panel.loadedContent
+    contentWidth: panel.fittedContentWidth(Style.space(430))
+    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight, Style.space(620))
+
+    content: PanelKeyCatcher {
+      property alias panelFlick: panelFlick
+      implicitHeight: column.implicitHeight
+      anchors.fill: parent
+      onMoveRequested: function(dx, dy) { root.moveCursor(dy) }
+      onActivateRequested: root.activateCursor()
+      onCloseRequested: root.close()
+      onTabRequested: function(direction) { root.switchPanel(direction) }
+      onTextKey: function(t) {
+        if (t === "r" || t === "R") root.refresh()
+        else if (t === "a" || t === "A") root.sweep()
+        else if (t === "n" || t === "N") root.showAbsent = !root.showAbsent
+        else if ((t === "l" || t === "L") && root.cursorApp) root.toggleAllowed(root.cursorApp)
+      }
+
+      Flickable {
+        id: panelFlick
+        anchors.fill: parent
+        contentWidth: width
+        contentHeight: column.implicitHeight
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        flickableDirection: Flickable.VerticalFlick
+        interactive: contentHeight > height
+        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+        Column {
+          id: column
+          width: panelFlick.width
+          spacing: Style.space(12)
+
+          Item {
+            id: header
+            width: parent.width
+            implicitHeight: hero.implicitHeight
+            // The hero's trailingControl resolves `root` to PanelHero, so it
+            // reaches panel state through this item instead.
+            readonly property bool canSweep: root.sweepable > 1
+            readonly property string sweepLabel: strings.t("quitAll")
+            function sweep() { root.sweep() }
+
+            PanelHero {
+              id: hero
+              width: parent.width
+              title: strings.t("title")
+              meta: root.metaText
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+              iconOpacity: root.leftovers.length > 0 ? 1.0 : 0.5
+              iconComponent: Component {
+                Text {
+                  textFormat: Text.PlainText
+                  text: Model.GLYPHS.broom
+                  color: hero.foreground
+                  font.family: hero.fontFamily
+                  font.pixelSize: Style.font.display
+                }
+              }
+
+              trailingControl: Component {
+                Button {
+                  visible: header.canSweep
+                  text: header.sweepLabel
+                  bordered: true
+                  foreground: hero.foreground
+                  fontFamily: hero.fontFamily
+                  onClicked: header.sweep()
+                }
+              }
+            }
+          }
+
+          Text {
+            textFormat: Text.PlainText
+            visible: root.missing || root.problem !== ""
+            width: parent.width
+            text: root.missing ? strings.t("missing") : strings.t("problem")
+            color: root.urgent
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.bodySmall
+            wrapMode: Text.WordWrap
+          }
+
+          Column {
+            visible: !root.missing && root.problem === ""
+            width: parent.width
+            spacing: Style.space(6)
+
+            PanelSectionHeader {
+              text: strings.t("leftovers.title")
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+            }
+
+            Text {
+              textFormat: Text.PlainText
+              visible: root.leftovers.length === 0
+              width: parent.width
+              text: strings.t("leftovers.empty")
+              color: root.dim
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.body
+            }
+
+            Repeater {
+              model: root.leftovers
+              LeftoverRow {
+                required property var modelData
+                required property int index
+                width: column.width
+                app: modelData
+                targetIndex: index
+              }
+            }
+          }
+
+          PanelSeparator {
+            visible: !root.missing
+            foreground: root.foreground
+          }
+
+          Column {
+            visible: !root.missing
+            width: parent.width
+            spacing: Style.space(6)
+
+            PanelSectionHeader {
+              text: strings.t("known.title")
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+            }
+
+            Text {
+              textFormat: Text.PlainText
+              visible: root.installed.length === 0
+              width: parent.width
+              text: strings.t("known.none")
+              color: root.dim
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.body
+            }
+
+            Repeater {
+              model: root.knownRows
+              AppLine {
+                required property var modelData
+                width: column.width
+                name: modelData.name || ""
+                icon: modelData.icon || ""
+                detail: strings.t("habit." + modelData.habit)
+                opacity: modelData.state === "absent" ? 0.5 : 1.0
+
+                Text {
+                  textFormat: Text.PlainText
+                  text: strings.t("state." + modelData.state)
+                  color: modelData.state === "background" ? root.foreground : root.dim
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.caption
+                  font.bold: modelData.state === "background"
+                }
+              }
+            }
+
+            CursorSurface {
+              id: moreRow
+              visible: root.absent.length > 0
+              width: parent.width
+              hasCursor: root.hasCursorAt(root.leftovers.length)
+              foreground: root.foreground
+              implicitHeight: moreText.implicitHeight + Style.spacing.rowPaddingX
+
+              MouseArea {
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onEntered: root.setCursor(root.leftovers.length)
+                onClicked: root.showAbsent = !root.showAbsent
+              }
+
+              Text {
+                textFormat: Text.PlainText
+                id: moreText
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: Style.space(10)
+                anchors.rightMargin: Style.space(10)
+                text: (root.showAbsent ? Model.GLYPHS.less : Model.GLYPHS.more) + "  "
+                  + (root.showAbsent ? strings.t("known.less")
+                                     : strings.t("known.more").replace("%1", Commons.I18n.formatNumber(root.absent.length)))
+                color: root.dim
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.bodySmall
+                elide: Text.ElideRight
+              }
+            }
+          }
+
+          Text {
+            textFormat: Text.PlainText
+            visible: root.leftovers.length > 0
+            width: parent.width
+            text: strings.t("keys")
+            color: root.dim
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
+            wrapMode: Text.WordWrap
+          }
+        }
+      }
+    }
+  }
+
+  // An app's icon (or its initial), name and one dim line, with room on the
+  // right for whatever the row adds.
+  component AppLine: Item {
+    id: line
+    property string name: ""
+    property string icon: ""
+    property string detail: ""
+    default property alias trailing: trailingRow.data
+    readonly property string source: root.iconSource(icon)
+
+    implicitHeight: Math.max(Style.space(40), lineText.implicitHeight + Style.spacing.rowPaddingX)
+
+    RowLayout {
+      anchors.fill: parent
+      anchors.leftMargin: Style.space(10)
+      anchors.rightMargin: Style.space(10)
+      spacing: Style.space(10)
+
+      Item {
+        Layout.preferredWidth: Style.space(28)
+        Layout.preferredHeight: Style.space(28)
+        Layout.alignment: Qt.AlignVCenter
+
+        Image {
+          anchors.fill: parent
+          visible: line.source !== ""
+          source: line.source
+          sourceSize: Qt.size(64, 64)
+          fillMode: Image.PreserveAspectFit
+          asynchronous: true
+        }
+
+        Rectangle {
+          anchors.fill: parent
+          visible: line.source === ""
+          radius: Style.cornerRadius
+          color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.12)
+
+          Text {
+            textFormat: Text.PlainText
+            anchors.centerIn: parent
+            text: line.name.charAt(0).toUpperCase()
+            color: root.dim
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.body
+            font.bold: true
+          }
+        }
+      }
+
+      ColumnLayout {
+        id: lineText
+        Layout.fillWidth: true
+        spacing: Style.space(1)
+
+        Text {
+          textFormat: Text.PlainText
+          Layout.fillWidth: true
+          text: line.name
+          color: root.foreground
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.body
+          elide: Text.ElideRight
+        }
+
+        Text {
+          textFormat: Text.PlainText
+          Layout.fillWidth: true
+          visible: text !== ""
+          text: line.detail
+          color: root.dim
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          elide: Text.ElideRight
+        }
+      }
+
+      RowLayout {
+        id: trailingRow
+        spacing: Style.space(6)
+        Layout.alignment: Qt.AlignVCenter
+      }
+    }
+  }
+
+  // One app running without a window: the cursor row, a pin that lets it
+  // stay, and the button that quits it.
+  component LeftoverRow: CursorSurface {
+    id: row
+    property var app: ({})
+    property int targetIndex: 0
+    readonly property string state: root.quitState(app)
+
+    hasCursor: root.hasCursorAt(targetIndex)
+    foreground: root.foreground
+    implicitHeight: appLine.implicitHeight
+
+    MouseArea {
+      anchors.fill: parent
+      hoverEnabled: true
+      onEntered: root.setCursor(row.targetIndex)
+    }
+
+    AppLine {
+      id: appLine
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      name: row.app.name || ""
+      icon: row.app.icon || ""
+      detail: Model.leftoverDetail(row.app, strings.t, Commons.I18n.formatNumber)
+      opacity: row.app.allowed ? 0.6 : 1.0
+
+      Button {
+        iconText: row.app.allowed ? Model.GLYPHS.pin : Model.GLYPHS.pinOff
+        tooltipText: row.app.allowed ? strings.t("stopAllowing") : strings.t("letStay")
+        foreground: root.foreground
+        fontFamily: root.fontFamily
+        onHovered: function(on) { if (on) root.setCursor(row.targetIndex) }
+        onClicked: root.toggleAllowed(row.app)
+      }
+
+      Button {
+        text: row.state === "stubborn" ? strings.t("forceQuit") : row.state === "closing" ? strings.t("quitting") : strings.t("quit")
+        bordered: true
+        enabled: row.state !== "closing"
+        opacity: enabled ? 1.0 : 0.5
+        foreground: row.state === "stubborn" ? root.urgent : root.foreground
+        fontFamily: root.fontFamily
+        onHovered: function(on) { if (on) root.setCursor(row.targetIndex) }
+        onClicked: root.quit(row.app)
+      }
+    }
+  }
+}

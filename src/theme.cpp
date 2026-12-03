@@ -73,6 +73,25 @@ QString Theme::readAccent(const QString &path) {
     return "#FFD60A";
 }
 
+QColor Theme::readColor(const QString &path, const QString &key, const QColor &fallback) {
+    QFile file(path);
+    if (file.open(QIODevice::ReadOnly)) {
+        const QRegularExpression expression("^\\s*" + QRegularExpression::escape(key)
+                                                + "\\s*=\\s*[\"'](#[0-9a-fA-F]{6})[\"']",
+                                            QRegularExpression::MultilineOption);
+        const auto match = expression.match(QString::fromUtf8(file.readAll()));
+        if (match.hasMatch())
+            return QColor(match.captured(1));
+    }
+    return fallback;
+}
+
+QColor Theme::mix(const QColor &from, const QColor &to, double share) {
+    return QColor::fromRgbF(from.redF() + (to.redF() - from.redF()) * share,
+                            from.greenF() + (to.greenF() - from.greenF()) * share,
+                            from.blueF() + (to.blueF() - from.blueF()) * share);
+}
+
 // Black or white, whichever reads on the accent (WCAG relative luminance).
 QString Theme::accentForeground() const {
     const QColor c(m_accent);
@@ -100,9 +119,16 @@ void Theme::reload() {
         if (QFileInfo::exists(path))
             m_watcher.addPath(path);
 
-    const auto accent = readAccent(m_directory + "/theme/colors.toml");
-    if (accent != m_accent) {
+    const QString colors = m_directory + "/theme/colors.toml";
+    const auto accent = readAccent(colors);
+    const QColor background = readColor(colors, "background", QColor("#0e0e10"));
+    const QColor foreground = readColor(colors, "foreground", QColor("#f2f2f4"));
+    const QColor urgent = readColor(colors, "red", QColor("#ff8a80"));
+    if (accent != m_accent || background != m_background || foreground != m_foreground || urgent != m_urgent) {
         m_accent = accent;
+        m_background = background;
+        m_foreground = foreground;
+        m_urgent = urgent;
         emit changed();
     }
 }

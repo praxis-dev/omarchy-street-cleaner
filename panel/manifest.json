@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "praxis-dev.street-cleaner",
+  "name": "Street Cleaner",
+  "version": "1.0.0",
+  "author": "Igor Chesnokov",
+  "license": "MIT",
+  "description": "Shows in the bar how many apps are still running after their window was closed, and quits them from a panel. Needs the street-cleaner program from the same repository.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Street Cleaner",
+    "description": "See which apps kept running after you closed them, how much memory they hold, and quit one or all of them.",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "refreshIntervalSec": 15
+    },
+    "schema": [
+      {
+        "key": "refreshIntervalSec",
+        "type": "integer",
+        "label": "Check interval while the panel is closed (seconds)",
+        "min": 5,
+        "max": 3600,
+        "step": 5,
+        "defaultValue": 15
+      }
+    ]
+  }
+}

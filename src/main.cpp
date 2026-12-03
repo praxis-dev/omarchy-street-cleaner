@@ -1,6 +1,8 @@
 // street-cleaner: lists the apps that kept running after their window was
 // closed, and quits them.
 
+#include <QCoreApplication>
+#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QJsonArray>
@@ -32,27 +34,61 @@ public:
     }
 };
 
-// `street-cleaner list [--json]` prints the leftovers and needs no display.
-static int list(bool json) {
+// The commands that need no window: the bar panel runs on them, and so can
+// a script. Each prints to stdout, and exits 1 with the reason on stderr.
+static const QStringList commands{"list", "quit", "force", "sweep", "allow", "disallow"};
+
+static int command(const QStringList &arguments) {
+    QTextStream out(stdout), err(stderr);
     BackendOptions options;
     options.poll = false;
+    // Callers get the launcher's icon name and look the picture up themselves.
+    options.resolveIcon = [](const QString &name) { return name; };
     Backend backend(options);
-    QTextStream out(stdout), err(stderr);
-    if (!backend.problem().isEmpty()) {
+
+    const QString verb = arguments.value(1), target = arguments.value(2);
+    if (verb != "list" && verb != "sweep" && target.isEmpty()) {
+        err << "street-cleaner: " << verb << " needs " << (verb.endsWith("allow") ? "an app key" : "a unit") << " from `street-cleaner list --json`\n";
+        return 1;
+    }
+    if (verb != "list" && verb != "allow" && verb != "disallow" && !backend.problem().isEmpty()) {
         err << "street-cleaner: Hyprland is not answering, so open windows cannot be told from closed ones\n";
         return 1;
     }
-    if (json) {
-        QJsonArray rows;
-        for (const auto &row : backend.leftovers()) {
-            QJsonObject object = QJsonObject::fromVariantMap(row.toMap());
-            object.remove("icon");
-            object.remove("closing");
-            object.remove("stubborn");
-            rows.append(object);
+    if (verb == "quit" || verb == "force") {
+        bool listed = false;
+        for (const auto &row : backend.leftovers())
+            listed = listed || row.toMap().value("unit").toString() == target;
+        if (!listed) {
+            err << "street-cleaner: no app without a window has the unit " << target << "\n";
+            return 1;
         }
-        out << QJsonDocument(rows).toJson();
+        if (verb == "quit")
+            backend.quit(target);
+        else
+            backend.forceQuit(target);
         return 0;
+    }
+    if (verb == "sweep") {
+        backend.sweep();
+        return 0;
+    }
+    if (verb == "allow" || verb == "disallow") {
+        backend.setAllowed(target, verb == "allow");
+        return 0;
+    }
+
+    if (arguments.contains("--json")) {
+        QJsonObject report;
+        report["problem"] = backend.problem();
+        report["leftovers"] = QJsonArray::fromVariantList(backend.leftovers());
+        report["known"] = QJsonArray::fromVariantList(backend.known());
+        out << QJsonDocument(report).toJson(QJsonDocument::Compact) << '\n';
+        return 0;
+    }
+    if (!backend.problem().isEmpty()) {
+        err << "street-cleaner: Hyprland is not answering, so open windows cannot be told from closed ones\n";
+        return 1;
     }
     for (const auto &row : backend.leftovers()) {
         const auto map = row.toMap();
@@ -63,9 +99,10 @@ static int list(bool json) {
 }
 
 int main(int argc, char *argv[]) {
-    const bool listing = argc > 1 && QByteArray(argv[1]) == "list";
-    if (listing)
-        qputenv("QT_QPA_PLATFORM", "offscreen");
+    if (argc > 1 && commands.contains(QString::fromLocal8Bit(argv[1]))) {
+        QCoreApplication app(argc, argv);
+        return command(app.arguments());
+    }
 
     QGuiApplication app(argc, argv);
     app.setApplicationName("street-cleaner");
@@ -78,15 +115,18 @@ int main(int argc, char *argv[]) {
     QIcon::setFallbackThemeName("hicolor");
     QIcon::setFallbackSearchPaths(QIcon::fallbackSearchPaths() << "/usr/share/pixmaps");
 
-    if (listing)
-        return list(app.arguments().contains("--json"));
-
     // Matches the window to street-cleaner.desktop, so the compositor
     // (Wayland app_id) and the launcher pick up the installed icon.
     app.setDesktopFileName("street-cleaner");
     app.setWindowIcon(QIcon::fromTheme("street-cleaner"));
 
     QQuickStyle::setStyle("Material");
+
+    // The font picked under Omarchy's Style > Font is the system's monospace
+    // font, the one the bar and its panels are set in.
+    QFont font = app.font();
+    font.setFamily(QFontDatabase::systemFont(QFontDatabase::FixedFont).family());
+    app.setFont(font);
 
     // Installed before anything is translated, and every qsTr() binding is
     // re-evaluated when the Omarchy language changes.

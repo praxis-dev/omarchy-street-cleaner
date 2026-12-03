@@ -1,16 +1,26 @@
 #!/bin/sh
 # bin/install          builds an Arch package and installs it (asks for sudo)
-# bin/install --user   copies the app into your home folder, no sudo
-# bin/install --remove removes the copy in your home folder
+# bin/install --user   copies the app into your home folder and links the
+#                      bar panel, no sudo
+# bin/install --panel  links only the bar panel (after the package install)
+# bin/install --remove removes the copy in your home folder and the panel link
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
+PLUGIN="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/praxis-dev.street-cleaner"
+
+link_panel() {
+  mkdir -p "$(dirname "$PLUGIN")"
+  ln -sfn "$ROOT/panel" "$PLUGIN"
+  echo "Linked the bar panel. Add Street Cleaner to the bar in the bar settings, or restart the shell if it is there already."
+}
 
 case "${1:-}" in
   --remove)
     rm -f "$HOME/.local/bin/street-cleaner" "$DATA/applications/street-cleaner.desktop" \
       "$DATA/icons/hicolor/scalable/apps/street-cleaner.svg"
+    if [ -L "$PLUGIN" ]; then rm -f "$PLUGIN"; fi
     echo "Removed Street Cleaner from $HOME/.local"
     ;;
   --user)
@@ -20,6 +30,10 @@ case "${1:-}" in
     install -Dm644 "$ROOT/pkgbuild/street-cleaner.desktop" "$DATA/applications/street-cleaner.desktop"
     sed -i "s|^Exec=street-cleaner|Exec=$HOME/.local/bin/street-cleaner|" "$DATA/applications/street-cleaner.desktop"
     echo "Installed Street Cleaner into $HOME/.local"
+    link_panel
+    ;;
+  --panel)
+    link_panel
     ;;
   *)
     "$ROOT/bin/build"

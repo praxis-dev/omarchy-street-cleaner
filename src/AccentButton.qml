@@ -11,7 +11,7 @@ Rectangle {
     implicitWidth: label.implicitWidth + 32
     implicitHeight: 36
     radius: theme.radius
-    color: !enabled ? "#2a2a30" : theme.accent
+    color: !enabled ? theme.line : theme.accent
     opacity: hover.hovered && enabled ? 0.85 : 1
 
     Label {
@@ -20,7 +20,7 @@ Rectangle {
         text: button.text
         font.pixelSize: 14
         font.bold: true
-        color: button.enabled ? theme.accentForeground : "#8a8a93"
+        color: button.enabled ? theme.accentForeground : theme.dim
     }
 
     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }

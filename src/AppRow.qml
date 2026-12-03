@@ -16,7 +16,7 @@ Rectangle {
 
     implicitHeight: 60
     radius: theme.radius
-    color: selected ? "#1c1c20" : "transparent"
+    color: selected ? theme.surface : "transparent"
     border.width: selected ? 1 : 0
     border.color: theme.accent
 
@@ -42,7 +42,7 @@ Rectangle {
             Rectangle {
                 anchors.fill: parent
                 radius: Math.min(4, theme.radius)
-                color: "#2a2a30"
+                color: theme.line
                 visible: row.icon === ""
 
                 Label {
@@ -50,7 +50,7 @@ Rectangle {
                     text: row.name.charAt(0).toUpperCase()
                     font.pixelSize: 17
                     font.bold: true
-                    color: "#b8b8c0"
+                    color: theme.dim
                 }
             }
         }
@@ -62,6 +62,7 @@ Rectangle {
             Label {
                 Layout.fillWidth: true
                 text: row.name
+                color: theme.foreground
                 font.pixelSize: 15
                 font.bold: true
                 elide: Text.ElideRight
@@ -71,7 +72,7 @@ Rectangle {
                 Layout.fillWidth: true
                 text: row.detail
                 font.pixelSize: 12
-                color: "#9a9aa3"
+                color: theme.dim
                 elide: Text.ElideRight
             }
         }

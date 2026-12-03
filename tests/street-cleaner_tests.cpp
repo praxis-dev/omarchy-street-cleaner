@@ -329,6 +329,7 @@ private slots:
         Theme theme(dir.path());
         QCOMPARE(theme.accent(), QString("#FFD60A"));
         QCOMPARE(theme.accentForeground(), QString("black"));
+        QCOMPARE(theme.dark(), true);
     }
 
     void themeReadsAccent()
@@ -337,12 +338,19 @@ private slots:
         QDir(dir.path()).mkpath("theme");
         QFile colors(dir.path() + "/theme/colors.toml");
         QVERIFY(colors.open(QIODevice::WriteOnly));
-        colors.write("accent = \"#112233\"\n");
+        colors.write("accent = \"#112233\"\nbackground = \"#fafafa\"\nforeground = \"#101010\"\nred = \"#aa0000\"\n");
         colors.close();
 
         Theme theme(dir.path());
         QCOMPARE(theme.accent(), QString("#112233"));
         QCOMPARE(theme.accentForeground(), QString("white"));
+        // The window takes the theme's own background and text, light or dark.
+        QCOMPARE(theme.background(), QColor("#fafafa"));
+        QCOMPARE(theme.foreground(), QColor("#101010"));
+        QCOMPARE(theme.urgent(), QColor("#aa0000"));
+        QCOMPARE(theme.dark(), false);
+        QVERIFY(theme.dim().lightnessF() > theme.foreground().lightnessF());
+        QVERIFY(theme.dim().lightnessF() < theme.background().lightnessF());
     }
 
     void translatorFallsBackToEnglish()

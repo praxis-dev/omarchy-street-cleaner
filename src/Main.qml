@@ -11,10 +11,12 @@ ApplicationWindow {
     minimumHeight: 420
     visible: true
     title: "Street Cleaner"
-    color: "#0e0e10"
+    color: theme.background
 
-    Material.theme: Material.Dark
+    Material.theme: theme.dark ? Material.Dark : Material.Light
     Material.accent: theme.accent
+    Material.foreground: theme.foreground
+    Material.background: theme.background
     Material.roundedScale: theme.radius
 
     property bool helpVisible: false
@@ -99,7 +101,7 @@ ApplicationWindow {
         font.bold: true
         font.capitalization: Font.AllUppercase
         font.letterSpacing: 1
-        color: "#8a8a93"
+        color: theme.dim
     }
 
     component Note: Label {
@@ -108,7 +110,7 @@ ApplicationWindow {
         Layout.rightMargin: 12
         wrapMode: Text.WordWrap
         font.pixelSize: 14
-        color: "#9a9aa3"
+        color: theme.dim
     }
 
     // Right-to-left languages mirror the window; the Translator sets the
@@ -143,7 +145,7 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         text: qsTr("Apps that keep running after you close them")
                         font.pixelSize: 13
-                        color: "#9a9aa3"
+                        color: theme.dim
                         elide: Text.ElideRight
                     }
                 }
@@ -174,7 +176,7 @@ ApplicationWindow {
 
                     Note {
                         visible: backend.problem !== ""
-                        color: "#ff8a80"
+                        color: theme.urgent
                         text: qsTr("Hyprland is not answering, so open windows cannot be told from closed ones. Nothing is listed until it answers.")
                     }
 
@@ -242,7 +244,8 @@ ApplicationWindow {
                             Label {
                                 text: (translator.language, win.stateText(modelData.state))
                                 font.pixelSize: 12
-                                color: modelData.state === "background" ? theme.accent : "#9a9aa3"
+                                font.bold: modelData.state === "background"
+                                color: modelData.state === "background" ? theme.accent : theme.dim
                             }
                         }
                     }
@@ -265,7 +268,7 @@ ApplicationWindow {
                 Layout.leftMargin: 12
                 text: qsTr("Space quit · A quit all · L let it stay · ? all shortcuts")
                 font.pixelSize: 12
-                color: "#6f6f78"
+                color: theme.dim
                 elide: Text.ElideRight
             }
         }
@@ -273,7 +276,7 @@ ApplicationWindow {
         Rectangle {
             anchors.fill: parent
             visible: win.helpVisible
-            color: "#e60e0e10"
+            color: Qt.alpha(theme.background, 0.9)
 
             TapHandler { onTapped: win.helpVisible = false }
 
@@ -282,9 +285,9 @@ ApplicationWindow {
                 width: Math.min(parent.width - 40, 460)
                 height: help.implicitHeight + 48
                 radius: theme.radius
-                color: "#17171a"
+                color: theme.surface
                 border.width: 1
-                border.color: "#2a2a30"
+                border.color: theme.line
 
                 GridLayout {
                     id: help
