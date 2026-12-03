@@ -39,7 +39,15 @@ case "${1:-}" in
   *)
     "$ROOT/bin/build"
     cd "$ROOT/pkgbuild"
-    makepkg -fsi --noconfirm "$@"
+    makepkg -fs --noconfirm "$@"
+    # sudo needs a terminal to ask for the password; without one (a script,
+    # an agent) the desktop's password dialog does the asking.
+    PACKAGE="$(ls -t "$ROOT"/pkgbuild/street-cleaner-[0-9]*.pkg.tar.* | head -1)"
+    if [ -t 0 ]; then
+      sudo pacman -U --noconfirm "$PACKAGE"
+    else
+      pkexec pacman -U --noconfirm "$PACKAGE"
+    fi
     # The package now owns the programs: drop the copies in the home folder,
     # which would otherwise be found first, and keep the panel link.
     rm -f "$HOME/.local/bin/street-cleaner" "$HOME/.local/bin/street-cleaner-window" \
