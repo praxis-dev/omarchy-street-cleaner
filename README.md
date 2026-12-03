@@ -61,8 +61,8 @@ the copy in `~/.local` and the panel link).
 
 ## The bar panel
 
-The crosshair is dim while every running app has a window, and shows a
-number when some do not. Click it for the panel; middle-click quits all.
+The crosshair shows a number when apps are running without a window, and
+stands alone when every running app has one. Click it for the panel; middle-click quits all.
 
 **Run in the background**, a checkbox in the window (key `B`), decides
 whether Street Cleaner stays after its window is closed. On: the crosshair

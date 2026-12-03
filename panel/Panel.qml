@@ -280,7 +280,6 @@ Panel {
     text: Model.GLYPHS.crosshair
     labelText: root.sweepable > 0 ? Commons.I18n.formatNumber(root.sweepable) : ""
     active: root.missing || root.problem !== ""
-    dimmed: root.sweepable === 0 && !active
     onPressed: function(buttonCode) {
       if (buttonCode === Qt.MiddleButton) root.sweep()
       else root.toggle()
