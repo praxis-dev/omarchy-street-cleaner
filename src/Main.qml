@@ -266,7 +266,7 @@ ApplicationWindow {
 
                 AccentButton {
                     text: qsTr("Quit all")
-                    visible: backend.sweepable > 1
+                    visible: backend.sweepable > 0
                     onClicked: backend.sweep()
                 }
             }

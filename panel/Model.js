@@ -151,35 +151,32 @@ function quitState(askedAt, now) {
 // update window, then the main one); those must not be caught in between.
 var AUTOKILL_MS = 4000
 
-// Autokill's memory of the running apps, by unit: `seen` marks an app that
-// has had a window while the panel was watching, `since` when it was first
-// found without one. Apps that are gone are dropped.
+// Autokill's memory of the apps without a window, by unit: when each was
+// first found that way. An app that has a window again, or is gone, is dropped.
 function trackWindows(tracked, report, now) {
   var next = {}
-  for (var i = 0; i < report.windowed.length; i++) next[report.windowed[i]] = { seen: true, since: 0 }
   for (var j = 0; j < report.leftovers.length; j++) {
-    var unit = report.leftovers[j].unit, before = tracked[unit] || { seen: false, since: 0 }
-    next[unit] = { seen: before.seen, since: before.since || now }
+    var unit = report.leftovers[j].unit
+    next[unit] = tracked[unit] || now
   }
   return next
 }
 
-// The apps autokill should quit now: their window was closed while the panel
-// was watching, they have stayed without one long enough, they are not
-// allowed to stay, and they have not been asked already.
+function autokillCandidate(app, asked) {
+  return !app.allowed && !asked[app.unit]
+}
+
+// The apps autokill should quit now: without a window for long enough, not
+// allowed to stay, and not asked already.
 function autokillTargets(tracked, leftovers, asked, now) {
   return leftovers.filter(function(app) {
-    var entry = tracked[app.unit]
-    return !!entry && entry.seen && !app.allowed && !asked[app.unit] && now - entry.since >= AUTOKILL_MS
+    return autokillCandidate(app, asked) && tracked[app.unit] > 0 && now - tracked[app.unit] >= AUTOKILL_MS
   })
 }
 
 // True while autokill is counting down on some app, so the panel keeps looking.
-function autokillWaiting(tracked, leftovers, asked) {
-  return leftovers.some(function(app) {
-    var entry = tracked[app.unit]
-    return !!entry && entry.seen && !app.allowed && !asked[app.unit]
-  })
+function autokillWaiting(leftovers, asked) {
+  return leftovers.some(function(app) { return autokillCandidate(app, asked) })
 }
 
 // Forget the apps that are gone, so a later launch starts clean.

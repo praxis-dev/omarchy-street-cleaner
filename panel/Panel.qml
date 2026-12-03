@@ -39,10 +39,9 @@ Panel {
   property bool background: true
   // "Autokill": quit an app by itself once its last window has been closed.
   property bool autokill: false
-  // Which running apps have had a window while this panel watched, and
-  // since when each has been without one.
+  // Since when each app has been without a window.
   property var tracked: ({})
-  readonly property bool autokillWaiting: autokill && Model.autokillWaiting(tracked, leftovers, asked)
+  readonly property bool autokillWaiting: autokill && Model.autokillWaiting(leftovers, asked)
   // When each app was asked to quit, by unit, to offer force quit later.
   property var asked: ({})
   property double now: Date.now()
@@ -161,6 +160,8 @@ Panel {
   function toggleAutokill() {
     autokill = !autokill
     run(["autokill", autokill ? "on" : "off"])
+    // Turning it on applies at once to what is already running.
+    if (autokill) sweep()
   }
 
   function toggleAllowed(app) {
@@ -367,7 +368,7 @@ Panel {
             implicitHeight: hero.implicitHeight
             // The hero's trailingControl resolves `root` to PanelHero, so it
             // reaches panel state through this item instead.
-            readonly property bool canSweep: root.sweepable > 1
+            readonly property bool canSweep: root.sweepable > 0
             readonly property string sweepLabel: strings.t("quitAll")
             function sweep() { root.sweep() }
 

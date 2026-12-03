@@ -124,8 +124,8 @@ street-cleaner autokill on   # quit apps when their last window closes
 app by itself a few seconds after its last window is closed. It is off
 until you turn it on, and it is careful about what it touches:
 
-- only an app whose window was closed while the panel was watching, never
-  one that was already running without a window;
+- it applies to every app running without a window, including those already
+  there when you turn it on;
 - only after the app has been without a window for four seconds, so an app
   that swaps one window for another is not caught in between;
 - never an app you marked **Let it stay**: mark your messenger, and autokill

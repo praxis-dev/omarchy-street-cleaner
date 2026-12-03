@@ -41,6 +41,6 @@
   "together": "Together: %1",
   "open": "Open",
   "autokill": "Autokill",
-  "autokill.on": "An app is quit a few seconds after its last window is closed, unless you let it stay.",
+  "autokill.on": "An app running without a window is quit after a few seconds, unless you let it stay.",
   "autokill.off": "Apps keep running after their window is closed until you quit them."
 }
