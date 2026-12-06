@@ -18,6 +18,7 @@ class Theme : public QObject {
     Q_PROPERTY(QColor urgent READ urgent NOTIFY changed)
     Q_PROPERTY(bool dark READ dark NOTIFY changed)
     Q_PROPERTY(int radius READ radius NOTIFY changed)
+    Q_PROPERTY(int fontSize READ fontSize NOTIFY changed)
 
 public:
     explicit Theme(const QString &currentDirectory = {}, QObject *parent = nullptr, const QString &hyprctl = {});
@@ -26,6 +27,8 @@ public:
     QString accent() const { return m_accent; }
     QString accentForeground() const;
     int radius() const { return m_radius; }
+    // The size of the text in Omarchy's bar and panels.
+    int fontSize() const { return m_fontSize; }
 
     // The window takes its colors from the Omarchy theme: the theme's
     // background and text, and three shades between them for quiet text,
@@ -40,6 +43,7 @@ public:
 
     static QString readAccent(const QString &path);
     static QColor readColor(const QString &path, const QString &key, const QColor &fallback);
+    static int readBaseSize(const QString &path);
     static QColor mix(const QColor &from, const QColor &to, double share);
 
 signals:
@@ -50,6 +54,8 @@ private:
     void refreshRounding();
 
     QString m_directory;
+    QString m_userShell;
+    int m_fontSize = 12;
     QString m_accent = "#FFD60A";
     QColor m_background = QColor("#0e0e10");
     QColor m_foreground = QColor("#f2f2f4");

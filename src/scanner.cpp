@@ -332,16 +332,48 @@ QList<AppGroup> Scanner::group(const QList<ProcessInfo> &processes, const QSet<q
             i = root[i] = root[root[i]];
         return i;
     };
+    // An app started from inside another app (ChatGPT opened by a download
+    // in Chromium) begins in that app's unit and is its child, but it is an
+    // app of its own. Chromium and Electron apps give themselves away: the
+    // main process sits in a unit numbered with its own process id. Such a
+    // process owns itself and everything started under it, and nothing it
+    // owns is joined to the app above.
+    static const QRegularExpression numbered(R"(-(\d+)\.scope$)");
+    auto unitPid = [&](const ProcessInfo &process) {
+        return numbered.match(process.unit).captured(1).toLongLong();
+    };
+    QList<int> owner(members.size(), -1);
+    for (int i = 0; i < members.size(); ++i) {
+        int at = i;
+        for (int steps = 0; steps < 64 && at >= 0; ++steps) {
+            if (unitPid(members[at]) == members[at].pid) {
+                owner[i] = at;
+                break;
+            }
+            at = position.value(members[at].parent, -1);
+        }
+    }
     QHash<QString, int> firstOfUnit;
     for (int i = 0; i < members.size(); ++i) {
-        const auto unit = firstOfUnit.constFind(members[i].unit);
+        if (owner[i] >= 0)
+            root[find(i)] = find(owner[i]);
+        // Unit mates belong together when the same app owns them; one that
+        // lost its parent goes to the app its unit is numbered after.
+        const QString mates = members[i].unit + "#" + QString::number(owner[i]);
+        const auto unit = firstOfUnit.constFind(mates);
         if (unit == firstOfUnit.constEnd())
-            firstOfUnit.insert(members[i].unit, i);
+            firstOfUnit.insert(mates, i);
         else
             root[find(i)] = find(unit.value());
-        const auto parent = position.constFind(members[i].parent);
-        if (parent != position.constEnd())
-            root[find(i)] = find(parent.value());
+        const int named = owner[i] < 0 ? position.value(unitPid(members[i]), -1) : -1;
+        if (named >= 0)
+            root[find(i)] = find(named);
+        // A parent joins its child unless another app owns the parent: the
+        // script that started an app is part of it, the app that started
+        // another app is not.
+        const int parent = position.value(members[i].parent, -1);
+        if (parent >= 0 && (owner[parent] < 0 || owner[parent] == owner[i]))
+            root[find(i)] = find(parent);
     }
     QMap<int, QList<ProcessInfo>> units;
     for (int i = 0; i < members.size(); ++i)

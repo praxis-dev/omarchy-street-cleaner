@@ -19,6 +19,11 @@ ApplicationWindow {
     Material.background: theme.background
     Material.roundedScale: theme.radius
 
+    // All text in the window is one size, 15 pixels as drawn, and the window
+    // is scaled so that it comes out the size of the text in Omarchy's bar
+    // and panels, as in the other apps.
+    readonly property real zoom: theme.fontSize / 15
+
     property bool helpVisible: false
     property bool showAbsent: false
     property int selected: 0
@@ -159,13 +164,13 @@ ApplicationWindow {
         Label {
             anchors.verticalCenter: parent.verticalCenter
             text: check.label
-            font.pixelSize: 13
+            font.pixelSize: 15
         }
 
         Label {
             anchors.verticalCenter: parent.verticalCenter
             text: check.note
-            font.pixelSize: 12
+            font.pixelSize: 15
             color: theme.dim
         }
 
@@ -177,7 +182,7 @@ ApplicationWindow {
         Layout.fillWidth: true
         Layout.topMargin: 14
         Layout.leftMargin: 12
-        font.pixelSize: 12
+        font.pixelSize: 15
         font.bold: true
         font.capitalization: Font.AllUppercase
         font.letterSpacing: 1
@@ -189,14 +194,19 @@ ApplicationWindow {
         Layout.leftMargin: 12
         Layout.rightMargin: 12
         wrapMode: Text.WordWrap
-        font.pixelSize: 14
+        font.pixelSize: 15
         color: theme.dim
     }
 
     // Right-to-left languages mirror the window; the Translator sets the
     // application's layout direction.
     Item {
-        anchors.fill: parent
+        // Drawn at the window's size divided by the zoom and then scaled by
+        // it, so everything changes together and still fills the window.
+        width: win.contentItem.width / win.zoom
+        height: win.contentItem.height / win.zoom
+        scale: win.zoom
+        transformOrigin: Item.TopLeft
         LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
         LayoutMirroring.childrenInherit: true
 
@@ -217,14 +227,14 @@ ApplicationWindow {
 
                     Label {
                         text: "Street Cleaner"
-                        font.pixelSize: 24
+                        font.pixelSize: 15
                         font.bold: true
                     }
 
                     Label {
                         Layout.fillWidth: true
                         text: qsTr("Apps that keep running after you close them")
-                        font.pixelSize: 13
+                        font.pixelSize: 15
                         color: theme.dim
                         elide: Text.ElideRight
                     }
@@ -234,7 +244,7 @@ ApplicationWindow {
                         Layout.topMargin: 4
                         visible: text !== ""
                         text: win.totalsText
-                        font.pixelSize: 13
+                        font.pixelSize: 15
                         elide: Text.ElideRight
                     }
 
@@ -320,6 +330,7 @@ ApplicationWindow {
 
                             Button {
                                 flat: true
+                                font.pixelSize: 15
                                 visible: (modelData.desktop || "") !== ""
                                 text: qsTr("Open")
                                 Material.roundedScale: theme.radius
@@ -331,6 +342,7 @@ ApplicationWindow {
 
                             Button {
                                 flat: true
+                                font.pixelSize: 15
                                 text: modelData.allowed ? qsTr("Stop allowing") : qsTr("Let it stay")
                                 Material.roundedScale: theme.radius
                                 onClicked: {
@@ -377,7 +389,7 @@ ApplicationWindow {
                                 Label {
                                     Layout.alignment: Qt.AlignRight
                                     text: (translator.language, win.stateText(modelData.state))
-                                    font.pixelSize: 12
+                                    font.pixelSize: 15
                                     font.bold: modelData.state === "background"
                                     color: modelData.state === "background" ? theme.accent : theme.dim
                                 }
@@ -386,7 +398,7 @@ ApplicationWindow {
                                     Layout.alignment: Qt.AlignRight
                                     visible: running
                                     text: running ? (translator.language, win.usage(modelData)) : ""
-                                    font.pixelSize: 12
+                                    font.pixelSize: 15
                                     color: theme.dim
                                 }
                             }
@@ -396,6 +408,7 @@ ApplicationWindow {
                     Button {
                         Layout.leftMargin: 4
                         flat: true
+                        font.pixelSize: 15
                         visible: win.absent.length > 0
                         Material.roundedScale: theme.radius
                         text: win.showAbsent ? qsTr("Hide the apps that are not installed")
@@ -410,7 +423,7 @@ ApplicationWindow {
                 Layout.topMargin: 10
                 Layout.leftMargin: 12
                 text: qsTr("Space quit · A quit all · L let it stay · ? all shortcuts")
-                font.pixelSize: 12
+                font.pixelSize: 15
                 color: theme.dim
                 elide: Text.ElideRight
             }
@@ -425,7 +438,7 @@ ApplicationWindow {
 
             Rectangle {
                 anchors.centerIn: parent
-                width: Math.min(parent.width - 40, 460)
+                width: Math.min(parent.width - 40, 520)
                 height: help.implicitHeight + 48
                 radius: theme.radius
                 color: theme.surface
@@ -449,6 +462,7 @@ ApplicationWindow {
                             Layout.row: index
                             Layout.column: 0
                             text: modelData
+                            font.pixelSize: 15
                             font.bold: true
                             color: theme.accent
                         }
@@ -476,6 +490,7 @@ ApplicationWindow {
                             Layout.column: 1
                             Layout.fillWidth: true
                             text: modelData
+                            font.pixelSize: 15
                             wrapMode: Text.WordWrap
                         }
                     }

@@ -13,7 +13,11 @@
 
 Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl)
     : QObject(parent),
-      m_directory(directory.isEmpty() ? QDir::homePath() + "/.local/state/omarchy/current" : directory) {
+      m_directory(directory.isEmpty() ? QDir::homePath() + "/.local/state/omarchy/current" : directory),
+      // The user's own shell settings win over the theme's, as in the shell.
+      m_userShell(directory.isEmpty()
+                      ? QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/omarchy/shell.toml"
+                      : directory + "/shell.toml") {
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(80);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_debounce.start(); });
@@ -88,6 +92,26 @@ QColor Theme::readColor(const QString &path, const QString &key, const QColor &f
     return fallback;
 }
 
+// The size of the text in Omarchy's bar and panels: base-size under [font].
+int Theme::readBaseSize(const QString &path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return 0;
+    static const QRegularExpression key("^base-size\\s*=\\s*(\\d+)\\s*(#.*)?$");
+    bool inFont = false;
+    while (!file.atEnd()) {
+        const QString line = QString::fromUtf8(file.readLine()).trimmed();
+        if (line.startsWith('[')) {
+            inFont = line.section('#', 0, 0).trimmed() == "[font]";
+            continue;
+        }
+        const auto match = inFont ? key.match(line) : QRegularExpressionMatch();
+        if (match.hasMatch())
+            return qBound(0, match.captured(1).toInt(), 200);
+    }
+    return 0;
+}
+
 QColor Theme::mix(const QColor &from, const QColor &to, double share) {
     return QColor::fromRgbF(from.redF() + (to.redF() - from.redF()) * share,
                             from.greenF() + (to.greenF() - from.greenF()) * share,
@@ -115,7 +139,8 @@ void Theme::reload() {
     while (!QFileInfo::exists(ancestor) && ancestor != "/")
         ancestor = QFileInfo(ancestor).absolutePath();
     QStringList candidates{ancestor, QFileInfo(ancestor).absolutePath(), m_directory,
-                           m_directory + "/theme", m_directory + "/theme/colors.toml"};
+                           m_directory + "/theme", m_directory + "/theme/colors.toml",
+                           m_directory + "/theme/shell.toml", QFileInfo(m_userShell).absolutePath(), m_userShell};
     candidates.removeDuplicates();
     for (const auto &path : candidates)
         if (QFileInfo::exists(path))
@@ -126,7 +151,14 @@ void Theme::reload() {
     const QColor background = readColor(colors, "background", QColor("#0e0e10"));
     const QColor foreground = readColor(colors, "foreground", QColor("#f2f2f4"));
     const QColor urgent = readColor(colors, "red", QColor("#ff8a80"));
-    if (accent != m_accent || background != m_background || foreground != m_foreground || urgent != m_urgent) {
+    int fontSize = readBaseSize(m_userShell);
+    if (fontSize == 0)
+        fontSize = readBaseSize(m_directory + "/theme/shell.toml");
+    if (fontSize == 0)
+        fontSize = 12;
+    if (accent != m_accent || background != m_background || foreground != m_foreground || urgent != m_urgent
+        || fontSize != m_fontSize) {
+        m_fontSize = fontSize;
         m_accent = accent;
         m_background = background;
         m_foreground = foreground;

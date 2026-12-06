@@ -71,7 +71,7 @@ Rectangle {
             Label {
                 Layout.fillWidth: true
                 text: row.detail
-                font.pixelSize: 12
+                font.pixelSize: 15
                 color: theme.dim
                 elide: Text.ElideRight
             }

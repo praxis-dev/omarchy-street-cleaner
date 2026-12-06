@@ -211,6 +211,26 @@ private slots:
         QCOMPARE(backend.leftovers().first().toMap()["name"].toString(), QString("ChatGPT"));
     }
 
+    void appStartedByAnotherAppIsItsOwnApp()
+    {
+        Machine machine;
+        // Chromium opens a download with ChatGPT: ChatGPT is Chromium's
+        // grandchild and its helpers stay in Chromium's unit, yet it is
+        // not part of Chromium, whose window says nothing about it.
+        machine.process(100, 1, 100, "/usr/lib/chromium/chromium", "app-org.chromium.Chromium-100.scope");
+        machine.process(101, 100, 101, "/usr/lib/chromium/chromium", "app-org.chromium.Chromium-100.scope");
+        machine.process(150, 100, 200, "/usr/bin/xdg-open", "app-org.chromium.Chromium-100.scope");
+        machine.process(200, 150, 200, "/usr/lib/chatgpt/ChatGPT", "app-org.chromium.Chromium-200.scope");
+        machine.process(201, 200, 201, "/usr/lib/chatgpt/ChatGPT", "app-org.chromium.Chromium-100.scope");
+        machine.windows({100});
+
+        Backend backend(machine.options());
+        QCOMPARE(backend.leftovers().size(), 1);
+        const auto row = backend.leftovers().first().toMap();
+        QCOMPARE(row["name"].toString(), QString("ChatGPT"));
+        QCOMPARE(row["megabytes"].toInt(), 240);
+    }
+
     void quitAsksTheAppAndForceQuitKillsEveryProcess()
     {
         Machine machine;
@@ -456,6 +476,26 @@ private slots:
         QCOMPARE(theme.accent(), QString("#FFD60A"));
         QCOMPARE(theme.accentForeground(), QString("black"));
         QCOMPARE(theme.dark(), true);
+    }
+
+    void themeReadsTheBarFontSize()
+    {
+        QTemporaryDir dir;
+        QDir(dir.path()).mkpath("theme");
+        QCOMPARE(Theme(dir.path()).fontSize(), 12);
+
+        QFile theme(dir.path() + "/theme/shell.toml");
+        QVERIFY(theme.open(QIODevice::WriteOnly));
+        theme.write("[bar]\nbase-size = 40\n\n[font]  # sizes\nbase-size = 14\n");
+        theme.close();
+        QCOMPARE(Theme(dir.path()).fontSize(), 14);
+
+        // The user's own setting wins over the theme's.
+        QFile own(dir.path() + "/shell.toml");
+        QVERIFY(own.open(QIODevice::WriteOnly));
+        own.write("[font]\nbase-size = 11 # as the terminal\n");
+        own.close();
+        QCOMPARE(Theme(dir.path()).fontSize(), 11);
     }
 
     void themeReadsAccent()

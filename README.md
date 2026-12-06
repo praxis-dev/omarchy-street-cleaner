@@ -33,6 +33,10 @@ An app is listed when all of this holds:
 - none of its processes owns a window, a panel or an overlay in Hyprland;
 - it has been running for more than 8 seconds.
 
+An app started from inside another app, such as ChatGPT opened by a file
+downloaded in Chromium, counts as an app of its own: the window of the app
+that started it does not cover for it.
+
 Each app shows the memory it holds (its own memory, in RAM or in swap) with
 its share of the machine's memory, and the share of the whole processor (all
 cores) it is using right now. A line at the top gives the machine's totals,

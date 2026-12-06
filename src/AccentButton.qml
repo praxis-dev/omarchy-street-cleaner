@@ -18,7 +18,7 @@ Rectangle {
         id: label
         anchors.centerIn: parent
         text: button.text
-        font.pixelSize: 14
+        font.pixelSize: 15
         font.bold: true
         color: button.enabled ? theme.accentForeground : theme.dim
     }
