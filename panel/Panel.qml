@@ -91,6 +91,8 @@ Panel {
   // ink; side by side they overlap, so a plain gap is left between them.
   readonly property real inkMargin: button.slotSize - button.visualIconSize
   readonly property real memoryOverlap: Math.round(inkMargin - Style.space(7))
+  // Screen pixels per unit of the bar this widget is on.
+  readonly property real pixelRatio: root.QsWindow.window && root.QsWindow.window.devicePixelRatio > 0 ? root.QsWindow.window.devicePixelRatio : 1
 
   function saveSettings(change) {
     root.settings = Object.assign({}, root.settings, change)
@@ -345,6 +347,11 @@ Panel {
     id: button
     visible: root.crosshairShown
     x: root.memoryShown && root.memoryPosition === "left" ? memoryButton.width - root.memoryOverlap : 0
+    // The font's box for the crosshair is higher than the crosshair, with
+    // the spare room under it, so the bar centers it too high. Its lines are
+    // as long as each other: half of what the box has over the width is the
+    // way down to the middle.
+    y: Math.max(0, glyphPaintedHeight - glyphPaintedWidth) / 2
     width: root.memoryShown ? implicitWidth : parent.width
     height: parent.height
     bar: root.bar
@@ -365,8 +372,37 @@ Panel {
     bar: root.bar
     text: !root.crosshairShown && root.countText !== "" ? root.countText + "  " + root.memoryText : root.memoryText
     fontSize: Style.font.body
-    fixedWidth: Math.round(labelWidth + root.inkMargin)
+    fixedWidth: Math.round(memoryFigure.implicitWidth + root.inkMargin)
     onPressed: function(buttonCode) { root.barPressed(buttonCode) }
+
+    // The button's own label is centered by the figure height the font
+    // reports, which is not the height painted on a screen with a fractional
+    // scale: there the figures come out a pixel below the crosshair's middle.
+    // So the figures are drawn here, with their baseline on the screen pixel
+    // that puts the painted figure in the middle of the bar.
+    labelVisible: false
+
+    Text {
+      id: memoryFigure
+      textFormat: Text.PlainText
+      text: memoryButton.text
+      color: memoryButton.foreground
+      font.family: memoryButton.fontFamily
+      font.pixelSize: memoryButton.fontSize
+      renderType: Text.NativeRendering
+      scale: memoryButton.pressScale
+      anchors.horizontalCenter: parent.horizontalCenter
+      y: Math.round((memoryButton.height * root.pixelRatio + paintedFigure.tightBoundingRect.height / 100) / 2) / root.pixelRatio - baselineOffset
+    }
+
+    // A figure at the size the screen paints it, measured a hundred times
+    // larger: at its own size the bounds come back a pixel too high.
+    TextMetrics {
+      id: paintedFigure
+      font.family: memoryFigure.font.family
+      font.pixelSize: Math.max(1, Math.round(memoryFigure.font.pixelSize * root.pixelRatio * 100))
+      text: "0"
+    }
   }
 
   KeyboardPanel {
