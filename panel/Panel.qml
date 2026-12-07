@@ -364,7 +364,7 @@ Panel {
     height: parent.height
     bar: root.bar
     text: !root.crosshairShown && root.countText !== "" ? root.countText + "  " + root.memoryText : root.memoryText
-    fontSize: Style.bar.iconFont
+    fontSize: Style.font.body
     fixedWidth: Math.round(labelWidth + root.inkMargin)
     onPressed: function(buttonCode) { root.barPressed(buttonCode) }
   }
