@@ -34,7 +34,7 @@
   "state.open": "Open",
   "state.stopped": "Not running",
   "state.absent": "Not installed",
-  "keys": "Enter quit · O open · A quit all · L let it stay · K autokill · N more apps · R look again",
+  "keys": "Enter quit · O open · A quit all · L let it stay · K autokill · M memory in the bar · N more apps · R look again",
   "cpu": "CPU %1",
   "percent": "%1%",
   "totals.memory": "Memory %1 of %2",
@@ -42,5 +42,11 @@
   "open": "Open",
   "autokill": "Autokill",
   "autokill.on": "An app running without a window is quit after a few seconds, unless you let it stay.",
-  "autokill.off": "Apps keep running after their window is closed until you quit them."
+  "autokill.off": "Apps keep running after their window is closed until you quit them.",
+  "memory": "Memory in the bar",
+  "memory.on": "The bar shows how much of the machine's memory is in use.",
+  "memory.off": "The bar shows only the crosshair and the number of apps to quit.",
+  "memory.left": "Left of icon",
+  "memory.right": "Right of icon",
+  "memory.instead": "Instead of icon"
 }

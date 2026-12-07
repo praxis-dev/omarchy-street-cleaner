@@ -10,7 +10,8 @@ import qs.Ui
 import "Model.js" as Model
 
 // Street Cleaner in the bar: a crosshair with the number of apps that kept
-// running after their window was closed, and a panel to quit them. The
+// running after their window was closed, and a panel to quit them. On
+// request, also how much of the machine's memory is in use. The
 // street-cleaner program does the looking and the quitting; this file only
 // shows its report.
 //
@@ -72,6 +73,36 @@ Panel {
   readonly property real totalMb: system && system.memoryTotalMb > 0 ? system.memoryTotalMb : 0
   readonly property string totalsText: Model.totals(system, shareOf("system"), strings.t, Commons.I18n.formatNumber)
   readonly property var leftoverSum: Model.together(leftovers, function(app) { return root.shareOf(app.unit) })
+
+  // "Memory in the bar": how much of the machine's memory is in use, in
+  // percent, left or right of the crosshair or in its place.
+  // Kept with the widget's own settings in shell.json.
+  readonly property bool showMemory: setting("showMemory", false) === true
+  readonly property string memoryPosition: Model.memoryPosition(setting("memoryPosition", "right"))
+  readonly property int memoryShare: Model.memoryShare(system ? system.memoryUsedMb : 0, totalMb)
+  readonly property bool vertical: bar ? bar.vertical === true : false
+  // Not on a vertical bar, which has no room for it, and not while the
+  // report is in doubt: then the crosshair is back, in its warning color.
+  readonly property bool memoryShown: showMemory && !vertical && memoryShare >= 0 && !missing && problem === ""
+  readonly property bool crosshairShown: !(memoryShown && memoryPosition === "instead")
+  readonly property string countText: sweepable > 0 ? Commons.I18n.formatNumber(sweepable) : ""
+  readonly property string memoryText: Model.percent(Math.max(0, memoryShare), strings.t, Commons.I18n.formatNumber)
+  // Each of the two bar buttons keeps an icon's margin either side of its
+  // ink; side by side they overlap, so a plain gap is left between them.
+  readonly property real inkMargin: button.slotSize - button.visualIconSize
+  readonly property real memoryOverlap: Math.round(inkMargin - Style.space(7))
+
+  function saveSettings(change) {
+    root.settings = Object.assign({}, root.settings, change)
+    if (root.bar && root.bar.shell) root.bar.shell.updateEntryInline(root.moduleName, root.settings)
+  }
+  function toggleMemory() { saveSettings({ showMemory: !showMemory }) }
+  function setMemoryPosition(position) { saveSettings({ memoryPosition: Model.memoryPosition(position) }) }
+
+  function barPressed(buttonCode) {
+    if (buttonCode === Qt.MiddleButton) sweep()
+    else toggle()
+  }
 
   // The program may live in ~/.local/bin, which a service's PATH can lack.
   readonly property var program: ["sh", "-c", "PATH=\"$HOME/.local/bin:$PATH\"; exec street-cleaner \"$@\"", "street-cleaner"]
@@ -192,7 +223,10 @@ Panel {
   }
 
   visible: background
-  implicitWidth: background ? button.implicitWidth : 0
+  implicitWidth: !background ? 0
+    : !memoryShown ? button.implicitWidth
+    : !crosshairShown ? memoryButton.implicitWidth
+    : button.implicitWidth + memoryButton.implicitWidth - memoryOverlap
   implicitHeight: background ? button.implicitHeight : 0
 
   onBackgroundChanged: {
@@ -255,9 +289,11 @@ Panel {
   }
 
   // Often while the panel is open or an app is quitting; otherwise only as
-  // a safety net behind the window events.
+  // a safety net behind the window events, a shorter one while the bar shows
+  // the memory in use, which moves without any window opening or closing.
   Timer {
-    interval: root.opened || root.autokillWaiting || Object.keys(root.asked).length > 0 ? 2000 : root.refreshIntervalSec * 1000
+    interval: root.opened || root.autokillWaiting || Object.keys(root.asked).length > 0 ? 2000
+      : Math.min(root.refreshIntervalSec, root.showMemory ? Model.MEMORY_LOOK_SEC : root.refreshIntervalSec) * 1000
     running: root.background
     repeat: true
     triggeredOnStart: true
@@ -307,20 +343,35 @@ Panel {
 
   BarIconButton {
     id: button
-    anchors.fill: parent
+    visible: root.crosshairShown
+    x: root.memoryShown && root.memoryPosition === "left" ? memoryButton.width - root.memoryOverlap : 0
+    width: root.memoryShown ? implicitWidth : parent.width
+    height: parent.height
     bar: root.bar
     text: Model.GLYPHS.crosshair
-    labelText: root.sweepable > 0 ? Commons.I18n.formatNumber(root.sweepable) : ""
+    labelText: root.countText
     active: root.missing || root.problem !== ""
-    onPressed: function(buttonCode) {
-      if (buttonCode === Qt.MiddleButton) root.sweep()
-      else root.toggle()
-    }
+    onPressed: function(buttonCode) { root.barPressed(buttonCode) }
+  }
+
+  // The memory share: beside the crosshair, or in its place with the count
+  // before it.
+  WidgetButton {
+    id: memoryButton
+    visible: root.memoryShown
+    x: root.crosshairShown && root.memoryPosition === "right" ? button.width - root.memoryOverlap : 0
+    width: implicitWidth
+    height: parent.height
+    bar: root.bar
+    text: !root.crosshairShown && root.countText !== "" ? root.countText + "  " + root.memoryText : root.memoryText
+    fontSize: Style.bar.iconFont
+    fixedWidth: Math.round(labelWidth + root.inkMargin)
+    onPressed: function(buttonCode) { root.barPressed(buttonCode) }
   }
 
   KeyboardPanel {
     id: panel
-    anchorItem: button
+    anchorItem: root.crosshairShown ? button : memoryButton
     owner: root
     bar: root.bar
     open: root.opened
@@ -343,6 +394,7 @@ Panel {
         else if ((t === "l" || t === "L") && root.cursorApp) root.toggleAllowed(root.cursorApp)
         else if ((t === "o" || t === "O") && root.cursorApp) root.openApp(root.cursorApp)
         else if (t === "k" || t === "K") root.toggleAutokill()
+        else if (t === "m" || t === "M") root.toggleMemory()
       }
 
       Flickable {
@@ -416,62 +468,47 @@ Panel {
           }
 
           // Autokill: a tick box, its name, and what it does in one line.
-          Item {
+          OptionRow {
             visible: !root.missing
             width: parent.width
-            implicitHeight: autokillRow.implicitHeight + Style.space(6)
+            checked: root.autokill
+            title: strings.t("autokill")
+            detail: root.autokill ? strings.t("autokill.on") : strings.t("autokill.off")
+            onClicked: root.toggleAutokill()
+          }
 
-            Rectangle {
-              anchors.fill: parent
-              visible: autokillHover.containsMouse
-              color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.08)
+          // The memory share in the bar, and the side it stands on.
+          Column {
+            visible: !root.missing
+            width: parent.width
+            spacing: Style.space(6)
+
+            OptionRow {
+              width: parent.width
+              checked: root.showMemory
+              title: strings.t("memory")
+              detail: root.showMemory ? strings.t("memory.on") : strings.t("memory.off")
+              onClicked: root.toggleMemory()
             }
 
-            MouseArea {
-              id: autokillHover
-              anchors.fill: parent
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              onClicked: root.toggleAutokill()
-            }
+            Row {
+              id: memoryPositions
+              visible: root.showMemory
+              width: parent.width
+              spacing: Style.space(6)
 
-            RowLayout {
-              id: autokillRow
-              anchors.left: parent.left
-              anchors.right: parent.right
-              anchors.verticalCenter: parent.verticalCenter
-              spacing: Style.space(8)
-
-              Text {
-                textFormat: Text.PlainText
-                text: root.autokill ? Model.GLYPHS.checked : Model.GLYPHS.unchecked
-                color: root.foreground
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.icon
-                Layout.alignment: Qt.AlignTop
-              }
-
-              ColumnLayout {
-                Layout.fillWidth: true
-                spacing: Style.space(1)
-
-                Text {
-                  textFormat: Text.PlainText
-                  Layout.fillWidth: true
-                  text: strings.t("autokill")
-                  color: root.foreground
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.body
-                }
-
-                Text {
-                  textFormat: Text.PlainText
-                  Layout.fillWidth: true
-                  text: root.autokill ? strings.t("autokill.on") : strings.t("autokill.off")
-                  color: root.dim
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.caption
-                  wrapMode: Text.WordWrap
+              Repeater {
+                model: Model.MEMORY_POSITIONS
+                Button {
+                  required property string modelData
+                  width: (memoryPositions.width - memoryPositions.spacing * 2) / 3
+                  text: strings.t("memory." + modelData)
+                  fontSize: Style.font.bodySmall
+                  bordered: true
+                  active: root.memoryPosition === modelData
+                  foreground: root.foreground
+                  fontFamily: root.fontFamily
+                  onClicked: root.setMemoryPosition(modelData)
                 }
               }
             }
@@ -629,6 +666,72 @@ Panel {
             font.pixelSize: Style.font.caption
             wrapMode: Text.WordWrap
           }
+        }
+      }
+    }
+  }
+
+  // A tick box, its name, and what it does in one line.
+  component OptionRow: Item {
+    id: option
+    property bool checked: false
+    property string title: ""
+    property string detail: ""
+    signal clicked()
+
+    implicitHeight: optionRow.implicitHeight + Style.space(6)
+
+    Rectangle {
+      anchors.fill: parent
+      visible: optionHover.containsMouse
+      color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.08)
+    }
+
+    MouseArea {
+      id: optionHover
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: option.clicked()
+    }
+
+    RowLayout {
+      id: optionRow
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: Style.space(8)
+
+      Text {
+        textFormat: Text.PlainText
+        text: option.checked ? Model.GLYPHS.checked : Model.GLYPHS.unchecked
+        color: root.foreground
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.icon
+        Layout.alignment: Qt.AlignTop
+      }
+
+      ColumnLayout {
+        Layout.fillWidth: true
+        spacing: Style.space(1)
+
+        Text {
+          textFormat: Text.PlainText
+          Layout.fillWidth: true
+          text: option.title
+          color: root.foreground
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.body
+        }
+
+        Text {
+          textFormat: Text.PlainText
+          Layout.fillWidth: true
+          text: option.detail
+          color: root.dim
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
         }
       }
     }

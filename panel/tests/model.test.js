@@ -63,6 +63,16 @@ test("usage and totals put each number against the machine", () => {
   assert.deepStrictEqual(Model.together([{ megabytes: 400, u: 1 }, { megabytes: 200, u: 2 }], app => app.u === 1 ? 0.5 : -1), { megabytes: 600, cpu: 0.5 })
 })
 
+test("the bar's memory share is whole percent of the machine, on a known side", () => {
+  assert.strictEqual(Model.memoryShare(1638, 32768), 5)
+  assert.strictEqual(Model.memoryShare(0, 32768), 0)
+  assert.strictEqual(Model.memoryShare(500, 0), -1)
+  assert.strictEqual(Model.memoryPosition("instead"), "instead")
+  assert.strictEqual(Model.memoryPosition("left"), "left")
+  assert.strictEqual(Model.memoryPosition(undefined), "right")
+  assert.strictEqual(Model.memoryPosition("above"), "right")
+})
+
 test("force quit is offered only after the app had its time", () => {
   assert.strictEqual(Model.quitState(undefined, 9000), "idle")
   assert.strictEqual(Model.quitState(5000, 9000), "closing")

@@ -114,6 +114,23 @@ function totals(system, cpu, tr, fmt) {
   return cpu >= 0 ? line + " · " + fill(t("cpu", "CPU %1"), percent(cpu, tr, fmt)) : line
 }
 
+// Where the memory share can stand in the bar: beside the crosshair, or in
+// its place.
+var MEMORY_POSITIONS = ["left", "right", "instead"]
+
+function memoryPosition(value) {
+  return MEMORY_POSITIONS.indexOf(value) >= 0 ? value : "right"
+}
+
+// How often the bar's memory figure is brought up to date, at the least.
+var MEMORY_LOOK_SEC = 30
+
+// Share of the machine's memory in whole percent; -1 when the machine's
+// memory is not known.
+function memoryShare(megabytes, totalMb) {
+  return totalMb > 0 ? Math.round((megabytes || 0) * 100 / totalMb) : -1
+}
+
 // What the listed apps hold together.
 function together(apps, shareOf) {
   var megabytes = 0, cpu = -1
@@ -198,5 +215,5 @@ function absent(known) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { GLYPHS, PATIENCE_MS, parseReport, sweepable, memory, age, cpuShare, cpuSamples, percent, usage, totals, together, leftoverTag, leftoverDetail, quitState, AUTOKILL_MS, trackWindows, autokillTargets, autokillWaiting, pruneAsked, installed, absent }
+  module.exports = { GLYPHS, PATIENCE_MS, parseReport, sweepable, memory, age, cpuShare, cpuSamples, percent, usage, totals, MEMORY_POSITIONS, MEMORY_LOOK_SEC, memoryPosition, memoryShare, together, leftoverTag, leftoverDetail, quitState, AUTOKILL_MS, trackWindows, autokillTargets, autokillWaiting, pruneAsked, installed, absent }
 }

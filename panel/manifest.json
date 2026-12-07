@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "praxis-dev.street-cleaner",
   "name": "Street Cleaner",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Igor Chesnokov",
   "license": "MIT",
   "description": "Shows in the bar how many apps are still running after their window was closed, with the memory and processor each one uses, and quits them from a panel. Needs the street-cleaner program from the same repository.",
@@ -19,7 +19,9 @@
     "allowMultiple": false,
     "defaultSection": "right",
     "defaults": {
-      "refreshIntervalSec": 120
+      "refreshIntervalSec": 120,
+      "showMemory": false,
+      "memoryPosition": "right"
     },
     "schema": [
       {
@@ -30,6 +32,25 @@
         "max": 3600,
         "step": 10,
         "defaultValue": 120
+      },
+      {
+        "key": "showMemory",
+        "type": "boolean",
+        "label": "Memory in the bar",
+        "description": "Show how much of the machine's memory is in use, in percent.",
+        "defaultValue": false
+      },
+      {
+        "key": "memoryPosition",
+        "type": "enum",
+        "label": "Where the memory figure stands",
+        "options": [
+          "left",
+          "right",
+          "instead"
+        ],
+        "defaultValue": "right",
+        "description": "Left or right of the crosshair, or instead of it."
       }
     ]
   }

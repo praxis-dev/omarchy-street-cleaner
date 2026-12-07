@@ -68,6 +68,12 @@ the copy in `~/.local` and the panel link).
 The crosshair shows a number when apps are running without a window, and
 stands alone when every running app has one. Click it for the panel; middle-click quits all.
 
+**Memory in the bar**, a checkbox in the panel (key `M`), adds how much of
+the machine's memory is in use, in percent: `80%`, the figure of the panel's
+top line. Three buttons under it choose where it stands: left of the
+crosshair, right of it, or instead of it. While it is on, the panel looks at
+least every 30 seconds, so the figure stays current.
+
 **Run in the background**, a checkbox in the window (key `B`), decides
 whether Street Cleaner stays after its window is closed. On: the crosshair
 is in the bar and keeps count. Off: there is no icon in the bar and nothing
@@ -81,6 +87,7 @@ of Street Cleaner runs once the window is closed.
 | `A` | Quit all, except those allowed to stay |
 | `L` | Let the picked app stay, or stop allowing it |
 | `K` | Autokill, on or off |
+| `M` | Memory in the bar, on or off |
 | `N` | Show known apps that are not installed |
 | `R` | Look again now |
 
@@ -146,7 +153,8 @@ Street Cleaner is built to be nearly free while you are not looking at it.
   and for each look it starts `street-cleaner`, a small program without the
   window's libraries, which answers in about 12 ms and exits.
 - The panel looks when a window opens or closes (Hyprland tells it), and
-  otherwise every two minutes as a safety net. Only while the panel is open
+  otherwise every two minutes as a safety net (every 30 seconds with
+  **Memory in the bar** on). Only while the panel is open
   does it look every two seconds.
 - One look reads the unit of each of your processes and stops there for
   everything that is not an app, asks Hyprland for its windows over its
