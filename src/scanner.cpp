@@ -353,13 +353,43 @@ QList<AppGroup> Scanner::group(const QList<ProcessInfo> &processes, const QSet<q
             at = position.value(members[at].parent, -1);
         }
     }
+    // A helper that left its parent on purpose (the file system an AppImage
+    // runs from, a crash reporter) has no app above it, but it still sits in
+    // the unit the app was launched in. It belongs to the app that has other
+    // processes in that unit and started last before it; an app started
+    // later from inside the unit (ChatGPT in Chromium's) is not its app.
+    QHash<QString, QList<int>> ownersOfUnit;
+    for (int i = 0; i < members.size(); ++i) {
+        if (owner[i] >= 0 && !ownersOfUnit[members[i].unit].contains(owner[i]))
+            ownersOfUnit[members[i].unit].append(owner[i]);
+    }
+    QList<int> adopter(members.size(), -1);
+    for (int i = 0; i < members.size(); ++i) {
+        if (owner[i] >= 0)
+            continue;
+        int top = i;
+        for (int steps = 0; steps < 64; ++steps) {
+            const int parent = position.value(members[top].parent, -1);
+            if (parent < 0)
+                break;
+            top = parent;
+        }
+        for (const int candidate : ownersOfUnit.value(members[top].unit)) {
+            if (members[candidate].startTicks > members[top].startTicks)
+                continue;
+            if (adopter[i] < 0 || members[candidate].startTicks > members[adopter[i]].startTicks)
+                adopter[i] = candidate;
+        }
+    }
     QHash<QString, int> firstOfUnit;
     for (int i = 0; i < members.size(); ++i) {
         if (owner[i] >= 0)
             root[find(i)] = find(owner[i]);
+        else if (adopter[i] >= 0)
+            root[find(i)] = find(adopter[i]);
         // Unit mates belong together when the same app owns them; one that
         // lost its parent goes to the app its unit is numbered after.
-        const QString mates = members[i].unit + "#" + QString::number(owner[i]);
+        const QString mates = members[i].unit + "#" + QString::number(owner[i] >= 0 ? owner[i] : adopter[i]);
         const auto unit = firstOfUnit.constFind(mates);
         if (unit == firstOfUnit.constEnd())
             firstOfUnit.insert(mates, i);

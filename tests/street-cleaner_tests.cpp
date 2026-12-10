@@ -147,6 +147,30 @@ private slots:
         QCOMPARE(backend.leftovers().size(), 0);
     }
 
+    void helperThatLeftItsParentStaysWithItsApp()
+    {
+        Machine machine;
+        // An AppImage (Trezor Suite): the main process moves to its own
+        // unit, and the file system it runs from stays in the launcher's
+        // unit with no parent. Quitting that one takes the app down.
+        machine.desktop("trezor-suite", "Trezor Suite", "/opt/Trezor-Suite.AppImage");
+        machine.process(100, 1, 100, "/tmp/.mount_Trezor/trezor-suite", "app-trezor\\x2dsuite\\x2ddesktop-100.scope");
+        machine.process(101, 1, 101, "/opt/Trezor-Suite.AppImage", "app-Hyprland-gtk\\x2dlaunch-9bd68474.scope");
+        machine.process(102, 100, 102, "/tmp/.mount_Trezor/trezor-suite", "app-Hyprland-gtk\\x2dlaunch-9bd68474.scope");
+        machine.process(103, 1, 103, "/tmp/.mount_Trezor/chrome_crashpad_handler", "app-Hyprland-gtk\\x2dlaunch-9bd68474.scope");
+        machine.windows({100});
+
+        Backend backend(machine.options());
+        QCOMPARE(backend.leftovers().size(), 0);
+
+        // Once the app is gone, what it left behind is a leftover again.
+        machine.windows({});
+        QDir(machine.dir.filePath("proc/100")).removeRecursively();
+        QDir(machine.dir.filePath("proc/102")).removeRecursively();
+        backend.refresh();
+        QCOMPARE(backend.leftovers().size(), 1);
+    }
+
     void panelCountsAsAWindow()
     {
         Machine machine;
